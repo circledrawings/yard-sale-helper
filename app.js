@@ -124,6 +124,8 @@ function render() {
 function renderItems() {
   const items = [...state.items].reverse();
   const potential = state.items.reduce((a, i) => a + i.price * left(i), 0);
+  const pieces = state.items.reduce((a, i) => a + left(i), 0);
+  const gems = state.items.filter((i) => i.valuable && left(i)).length;
   const actions = `
     <div class="actions">
       <button class="btn primary big" data-action="camera">📷 Take a photo</button>
@@ -146,8 +148,12 @@ function renderItems() {
 
   return `
     <h1>Your items</h1>
+    <div class="stat hero" style="margin-bottom:16px">
+      <div class="l">💰 If everything sells, you'll make</div>
+      <div class="v">${money(potential + totalMade())}</div>
+      <div class="l">${pieces} piece${pieces === 1 ? "" : "s"} for sale${state.txns.length ? ` · ${money(totalMade())} already made` : ""}${gems ? ` · ${gems} 💎 to check` : ""}</div>
+    </div>
     ${actions}
-    <p class="muted small">${state.items.length} items · ${money(potential)} if everything sells</p>
     <ul class="item-list">
       ${items.map(itemRow).join("")}
     </ul>`;
@@ -248,16 +254,48 @@ function renderScan() {
     <div class="stack">
       ${back}
       <h1>Found ${r.items.length} thing${r.items.length === 1 ? "" : "s"}</h1>
+      ${r.items.length ? `<div class="stat hero" id="scan-total">${scanTotalHtml()}</div>` : ""}
       ${notices.join("")}
       <div class="card">
         ${r.items.length ? r.items.map(foundRow).join("") : `<p class="muted">No items found. Try a closer photo, or add them by hand.</p>`}
       </div>
-      <button class="btn primary big block" data-action="scan-accept" ${chosen ? "" : "disabled"}>Add ${chosen} item${chosen === 1 ? "" : "s"}</button>
+      <button class="btn primary big block" data-action="scan-accept" ${chosen ? "" : "disabled"}>${acceptLabel()}</button>
       <div class="actions">
         <button class="btn" data-action="add">＋ It missed something</button>
         <button class="btn" data-action="upload">🖼️ More photos</button>
       </div>
     </div>`;
+}
+
+/** Dollar total of the checked items in the scan results (price × how many). */
+function scanTotals() {
+  const t = { count: 0, total: 0, low: 0, high: 0, gems: 0 };
+  for (const it of ui.scan.result.items) {
+    if (!it.keep) continue;
+    const qty = Math.max(1, parseInt(it.quantity, 10) || 1);
+    const price = parseMoney(it.price);
+    t.count += qty;
+    t.total += price * qty;
+    t.low += (it.low || price) * qty;
+    t.high += Math.max(it.high || 0, price) * qty;
+    if (it.maybeValuable) t.gems++;
+  }
+  return t;
+}
+
+function scanTotalHtml() {
+  const t = scanTotals();
+  const range = t.high > t.low ? `range ${money(t.low)}–${money(t.high)}` : "";
+  return `
+    <div class="l">💰 All this could make you about</div>
+    <div class="v">${money(t.total)}</div>
+    <div class="l">${t.count} piece${t.count === 1 ? "" : "s"}${range ? ` · ${range}` : ""}${t.gems ? ` · plus ${t.gems} 💎 that might be worth more` : ""}</div>`;
+}
+
+function acceptLabel() {
+  const t = scanTotals();
+  const chosen = ui.scan.result.items.filter((i) => i.keep).length;
+  return chosen ? `Add ${chosen} item${chosen === 1 ? "" : "s"} · ${money(t.total)}` : "Add 0 items";
 }
 
 function foundRow(it, idx) {
@@ -934,15 +972,14 @@ document.addEventListener("input", (e) => {
   if (el.dataset.found !== undefined && ui.scan?.result) {
     const it = ui.scan.result.items[Number(el.dataset.found)];
     const f = el.dataset.field;
-    if (f === "keep") {
-      it.keep = el.checked;
-      const chosen = ui.scan.result.items.filter((i) => i.keep).length;
-      const btn = $('[data-action="scan-accept"]');
-      btn.textContent = `Add ${chosen} item${chosen === 1 ? "" : "s"}`;
-      btn.disabled = !chosen;
-    } else {
-      it[f] = el.value;
-    }
+    if (f === "keep") it.keep = el.checked;
+    else it[f] = el.value;
+    // Keep the dollar total and the Add button up to date while typing.
+    const btn = $('[data-action="scan-accept"]');
+    btn.textContent = acceptLabel();
+    btn.disabled = !ui.scan.result.items.some((i) => i.keep);
+    const box = $("#scan-total");
+    if (box) box.innerHTML = scanTotalHtml();
   } else if (el.id === "sell-search") {
     ui.search = el.value;
     const grid = $("#sell-grid");
