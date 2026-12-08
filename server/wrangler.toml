@@ -15,7 +15,7 @@ ALLOWED_ORIGINS = "https://circledrawings.github.io,http://localhost:5173,http:/
 [[d1_databases]]
 binding = "DB"
 database_name = "yard-sale-helper"
-database_id = "REPLACE_WITH_ID_FROM_D1_CREATE"
+database_id = "760f43be-c921-445b-8b6b-42abc31d312f"
 
 # Secrets (set with `npx wrangler secret put NAME`, never written in this file):
 #   ANTHROPIC_API_KEY  your Claude API key
