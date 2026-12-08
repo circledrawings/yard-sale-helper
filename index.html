@@ -28,8 +28,9 @@
     <button data-tab="settings"><span>⚙️</span>Settings</button>
   </nav>
 
-  <!-- Hidden camera / photo picker -->
-  <input id="photo-input" type="file" accept="image/*" capture="environment" hidden>
+  <!-- Hidden photo pickers: one opens the camera, one opens the gallery (several photos allowed) -->
+  <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
+  <input id="upload-input" type="file" accept="image/*" multiple hidden>
 
   <!-- Modal -->
   <div id="modal" class="modal" hidden>

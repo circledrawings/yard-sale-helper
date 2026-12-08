@@ -83,7 +83,14 @@ p { line-height: 1.45; }
 .btn.sm { min-height: 36px; padding: 6px 12px; font-size: 14px; }
 
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
-.actions .btn.primary { grid-column: 1 / -1; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+.photo-cell { position: relative; border-radius: 12px; overflow: hidden; background: #222; aspect-ratio: 1; }
+.photo-cell img { width: 100%; height: 100%; object-fit: cover; }
+.photo-cell .flag { position: absolute; left: 6px; bottom: 6px; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); }
+.photo-cell .flag.ok { background: var(--green-soft); color: var(--green-dark); }
+.photo-cell .rm { position: absolute; right: 6px; top: 6px; width: 28px; height: 28px; border-radius: 999px; border: 0; background: rgba(0,0,0,0.6); color: #fff; cursor: pointer; }
+.progress { height: 10px; background: var(--green-soft); border-radius: 999px; overflow: hidden; }
+.progress > div { height: 100%; background: var(--green); transition: width 0.3s; }
 
 label.field { display: block; }
 label.field > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }

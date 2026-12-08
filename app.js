@@ -126,7 +126,8 @@ function renderItems() {
   const potential = state.items.reduce((a, i) => a + i.price * left(i), 0);
   const actions = `
     <div class="actions">
-      <button class="btn primary big" data-action="scan">📷 Scan a photo</button>
+      <button class="btn primary big" data-action="camera">📷 Take a photo</button>
+      <button class="btn primary big" data-action="upload">🖼️ Upload photos</button>
       <button class="btn" data-action="add">＋ Add by hand</button>
       <button class="btn" data-action="print-menu" ${items.length ? "" : "disabled"}>🖨️ Print prices</button>
     </div>`;
@@ -137,7 +138,7 @@ function renderItems() {
       ${actions}
       <div class="card empty">
         <div class="big">🏷️</div>
-        <p><b>Line up some stuff on a table and snap a photo.</b><br>
+        <p><b>Line up some stuff on a table and snap a photo</b>, or upload photos you already took.<br>
         The app finds each item and suggests a yard-sale price.</p>
         <p class="small">Tip: spread things out, use good light, and take a few photos instead of one giant one.</p>
       </div>`;
@@ -176,27 +177,43 @@ function renderScan() {
   const s = ui.scan;
   const back = `<button class="btn ghost sm" data-action="scan-cancel">← Back</button>`;
 
+  const many = s.photos.length > 1;
+  const photosHtml = (removable) => many
+    ? `<div class="photo-grid">${s.photos.map((p, i) => `
+        <div class="photo-cell">
+          <img src="${p.preview}" alt="Photo ${i + 1}">
+          <span class="flag ${p.quality.problems.length ? "" : "ok"}">${p.quality.problems.length ? "⚠️ " + p.quality.problems.join(", ") : `#${i + 1}`}</span>
+          ${removable ? `<button class="rm" data-action="photo-remove" data-idx="${i}" aria-label="Remove photo">✕</button>` : ""}
+        </div>`).join("")}</div>`
+    : `<img class="photo-preview" src="${s.photos[0].preview}" alt="Your photo">`;
+
   if (s.status === "check") {
-    const q = s.quality.problems;
-    const warn = q.length
-      ? `<div class="notice warn">⚠️ This photo looks <b>${q.join(" and ")}</b>. A clearer photo gets better prices.</div>`
-      : `<div class="notice ok">✅ Photo looks clear.</div>`;
+    const bad = s.photos.filter((p) => p.quality.problems.length);
+    let warn;
+    if (!bad.length) warn = `<div class="notice ok">✅ ${many ? `All ${s.photos.length} photos look clear.` : "Photo looks clear."}</div>`;
+    else if (!many) warn = `<div class="notice warn">⚠️ This photo looks <b>${bad[0].quality.problems.join(" and ")}</b>. A clearer photo gets better prices.</div>`;
+    else warn = `<div class="notice warn">⚠️ ${bad.length} of ${s.photos.length} photos look blurry or dark. Tap ✕ to remove them, or keep them anyway.</div>`;
     return `
       <div class="stack">
         ${back}
-        <img class="photo-preview" src="${s.preview}" alt="Your photo">
+        ${photosHtml(true)}
         ${warn}
-        <button class="btn primary big block" data-action="scan-run">${q.length ? "Use it anyway" : "🔍 Find & price items"}</button>
-        <button class="btn block" data-action="scan">📷 Retake photo</button>
+        <button class="btn primary big block" data-action="scan-run">${bad.length && !many ? "Use it anyway" : `🔍 Find & price items${many ? ` in ${s.photos.length} photos` : ""}`}</button>
+        <div class="actions">
+          <button class="btn" data-action="camera">📷 ${many ? "Add a photo" : "Retake"}</button>
+          <button class="btn" data-action="upload-more">🖼️ ${many ? "Add more" : "Pick other photos"}</button>
+        </div>
       </div>`;
   }
 
   if (s.status === "loading") {
+    const pct = Math.round((100 * s.done) / s.photos.length);
     return `
       <div class="stack" style="text-align:center">
-        <img class="photo-preview" src="${s.preview}" alt="">
+        ${photosHtml(false)}
         <div class="spinner"></div>
-        <p><b>Looking at your stuff…</b><br><span class="muted small">This usually takes 5–20 seconds.</span></p>
+        <p><b>Looking at your stuff…</b><br><span class="muted small" id="scan-progress-text">${many ? `${s.done} of ${s.photos.length} photos done` : "This usually takes 5–20 seconds."}</span></p>
+        ${many ? `<div class="progress"><div id="scan-progress-bar" style="width:${pct}%"></div></div>` : ""}
       </div>`;
   }
 
@@ -204,7 +221,7 @@ function renderScan() {
     return `
       <div class="stack">
         ${back}
-        <img class="photo-preview" src="${s.preview}" alt="">
+        ${photosHtml(false)}
         <div class="notice warn">😕 ${esc(s.error)}</div>
         <button class="btn primary block" data-action="scan-run">Try again</button>
         <button class="btn block" data-action="add">＋ Add items by hand instead</button>
@@ -213,13 +230,17 @@ function renderScan() {
 
   // Review
   const r = s.result;
+  const label = (i) => (many ? `Photo ${i + 1}: ` : "");
   const notices = [];
   if (state.settings.demo) notices.push(`<div class="notice warn">🧪 <b>Demo mode:</b> these are made-up results. Add your API key in Settings for real pricing.</div>`);
-  if (r.photoQuality !== "good") {
-    const why = { blurry: "a bit blurry", too_dark: "too dark", too_far: "taken from too far away", cluttered: "very cluttered" }[r.photoQuality] || "hard to read";
-    notices.push(`<div class="notice warn">📷 The photo was ${why}, so some guesses may be off.</div>`);
-  }
-  if (r.missedHint) notices.push(`<div class="notice warn">👀 ${esc(r.missedHint)} <div style="margin-top:8px"><button class="btn sm" data-action="add-snap">📷 Add a close-up</button></div></div>`);
+  r.failed.forEach((f) => notices.push(`<div class="notice warn">😕 ${label(f.idx)}${esc(f.error)}</div>`));
+  r.perPhoto.forEach((p) => {
+    if (p.photoQuality !== "good") {
+      const why = { blurry: "a bit blurry", too_dark: "too dark", too_far: "taken from too far away", cluttered: "very cluttered" }[p.photoQuality] || "hard to read";
+      notices.push(`<div class="notice warn">📷 ${label(p.idx)}The photo was ${why}, so some guesses may be off.</div>`);
+    }
+    if (p.missedHint) notices.push(`<div class="notice warn">👀 ${label(p.idx)}${esc(p.missedHint)} <div style="margin-top:8px"><button class="btn sm" data-action="add-snap">📷 Add a close-up</button></div></div>`);
+  });
   if (r.items.some((i) => i.maybeValuable)) notices.push(`<div class="notice gem">💎 Some things might be worth more than a yard-sale price. Check them before selling cheap.</div>`);
 
   const chosen = r.items.filter((i) => i.keep).length;
@@ -234,7 +255,7 @@ function renderScan() {
       <button class="btn primary big block" data-action="scan-accept" ${chosen ? "" : "disabled"}>Add ${chosen} item${chosen === 1 ? "" : "s"}</button>
       <div class="actions">
         <button class="btn" data-action="add">＋ It missed something</button>
-        <button class="btn" data-action="scan">📷 Another photo</button>
+        <button class="btn" data-action="upload">🖼️ More photos</button>
       </div>
     </div>`;
 }
@@ -254,38 +275,80 @@ function foundRow(it, idx) {
           <label class="field"><span>Price each</span><div class="money-input"><input type="text" inputmode="decimal" value="${it.price}" data-found="${idx}" data-field="price" aria-label="Price"></div></label>
           <label class="field"><span>How many</span><input type="number" min="1" value="${it.quantity}" data-found="${idx}" data-field="quantity" aria-label="Quantity"></label>
         </div>
-        <div class="row wrap" style="margin-top:6px">${badges} <span class="where">${esc(it.where)}</span></div>
+        <div class="row wrap" style="margin-top:6px">${badges} <span class="where">${ui.scan.photos.length > 1 ? `Photo ${it.photoIdx + 1} · ` : ""}${esc(it.where)}</span></div>
         ${it.note ? `<div class="small muted" style="margin-top:4px">${esc(it.note)}</div>` : ""}
       </div>
     </div>`;
 }
 
-async function startScanWithFile(file) {
-  try {
-    const img = await loadImage(file);
-    ui.scan = { img, preview: toJpegDataUrl(img), quality: checkQuality(img), status: "check" };
-  } catch (e) {
-    toast(e.message);
-    return;
+const MAX_PHOTOS = 12;
+
+/** Load the chosen photos. `add` keeps the photos already picked (the "Add more" button). */
+async function startScanWithFiles(files, add = false) {
+  const list = [...files].filter((f) => f.type.startsWith("image/") || !f.type);
+  if (!list.length) return;
+  const photos = add && ui.scan?.status === "check" ? [...ui.scan.photos] : [];
+  let skipped = 0;
+  for (const file of list) {
+    if (photos.length >= MAX_PHOTOS) { skipped++; continue; }
+    try {
+      const img = await loadImage(file);
+      photos.push({ img, preview: toJpegDataUrl(img), quality: checkQuality(img) });
+    } catch {
+      skipped++;
+    }
   }
+  if (skipped) toast(photos.length >= MAX_PHOTOS ? `Up to ${MAX_PHOTOS} photos at a time. Some were left out.` : `${skipped} file(s) couldn't be opened.`);
+  if (!photos.length) return;
+  ui.scan = { photos, status: "check" };
   ui.tab = "items";
+  window.scrollTo(0, 0);
   render();
 }
 
 async function runScan() {
   const s = ui.scan;
   s.status = "loading";
+  s.done = 0;
   render();
-  try {
-    const result = state.settings.demo
-      ? await demoPriceItems()
-      : await priceItemsInPhoto(s.preview, { apiKey: state.settings.apiKey, model: state.settings.model });
-    result.items.forEach((i) => (i.keep = true));
+
+  const priceOne = (photo) =>
+    state.settings.demo
+      ? demoPriceItems()
+      : priceItemsInPhoto(photo.preview, { apiKey: state.settings.apiKey, model: state.settings.model });
+
+  // Price up to 3 photos at the same time.
+  const outcomes = new Array(s.photos.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < s.photos.length) {
+      const idx = next++;
+      try {
+        outcomes[idx] = { ok: true, value: await priceOne(s.photos[idx]) };
+      } catch (e) {
+        outcomes[idx] = { ok: false, error: e.message };
+      }
+      s.done++;
+      const text = $("#scan-progress-text"), bar = $("#scan-progress-bar");
+      if (text && s.photos.length > 1) text.textContent = `${s.done} of ${s.photos.length} photos done`;
+      if (bar) bar.style.width = `${Math.round((100 * s.done) / s.photos.length)}%`;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, s.photos.length) }, worker));
+
+  const result = { items: [], perPhoto: [], failed: [] };
+  outcomes.forEach((o, idx) => {
+    if (!o.ok) { result.failed.push({ idx, error: o.error }); return; }
+    result.perPhoto.push({ idx, photoQuality: o.value.photoQuality, missedHint: o.value.missedHint });
+    o.value.items.forEach((it) => result.items.push({ ...it, keep: true, photoIdx: idx }));
+  });
+
+  if (!result.perPhoto.length) {
+    s.error = result.failed[0]?.error || "Something went wrong.";
+    s.status = "error";
+  } else {
     s.result = result;
     s.status = "review";
-  } catch (e) {
-    s.error = e.message;
-    s.status = "error";
   }
   if (ui.scan === s) render();
 }
@@ -302,7 +365,7 @@ function acceptScan() {
       sold: 0,
       category: it.category,
       note: it.note,
-      thumb: makeThumb(s.img, it.box),
+      thumb: makeThumb(s.photos[it.photoIdx].img, it.box),
       valuable: it.maybeValuable,
       lowConfidence: it.confidence === "low",
     });
@@ -323,7 +386,13 @@ function openItemForm(item = null) {
     <div class="stack">
       <div class="row">
         <div id="form-thumb">${thumbHtml({ ...i, thumb: ui.pendingThumb })}</div>
-        <button class="btn sm" data-action="form-snap">📷 ${item ? "New photo" : "Snap it (AI fills it in)"}</button>
+        <div>
+          <div class="small muted" style="margin-bottom:4px">${item ? "Change photo" : "Add a photo and AI fills it in"}</div>
+          <div class="row">
+            <button class="btn sm" data-action="form-camera">📷 Camera</button>
+            <button class="btn sm" data-action="form-gallery">🖼️ Gallery</button>
+          </div>
+        </div>
       </div>
       <div id="form-ai" class="small muted" hidden></div>
       <label class="field"><span>What is it?</span><input type="text" id="f-name" value="${esc(i.name)}" placeholder="e.g. Box of DVDs" ${item ? 'data-noautofocus="1"' : ""}></label>
@@ -707,19 +776,35 @@ function saveSettings() {
 /* =====================================================================
    Events
    ===================================================================== */
-function takePhoto(mode) {
+/**
+ * Open the camera or the gallery.
+ * mode: "scan" = new set of photos, "add" = add to the photos already picked,
+ *       "single" = one close-up for the add/edit form.
+ */
+function pickPhotos(source, mode) {
   ui.photoMode = mode;
-  const input = $("#photo-input");
+  const input = $(source === "camera" ? "#camera-input" : "#upload-input");
   input.value = "";
   input.click();
 }
 
-$("#photo-input").addEventListener("change", (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  if (ui.photoMode === "single") snapSingle(file);
-  else startScanWithFile(file);
-});
+/** Starting a new scan would throw away results that haven't been added yet, so ask first. */
+function okToReplaceScan() {
+  const s = ui.scan;
+  if (s?.status === "review" && s.result.items.some((i) => i.keep)) {
+    return confirm("Add the items you found first? Choosing new photos now throws away these results.\n\nOK = throw them away, Cancel = keep them");
+  }
+  return true;
+}
+
+for (const sel of ["#camera-input", "#upload-input"]) {
+  $(sel).addEventListener("change", (e) => {
+    const files = e.target.files;
+    if (!files?.length) return;
+    if (ui.photoMode === "single") snapSingle(files[0]);
+    else startScanWithFiles(files, ui.photoMode === "add");
+  });
+}
 
 $("#tabs").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
@@ -738,7 +823,17 @@ document.addEventListener("click", (e) => {
   if (!el || el.disabled) return;
   const id = el.dataset.id;
   switch (el.dataset.action) {
-    case "scan": takePhoto("scan"); break;
+    case "camera":
+      if (ui.scan?.status === "check") pickPhotos("camera", "add");
+      else if (okToReplaceScan()) pickPhotos("camera", "scan");
+      break;
+    case "upload": if (okToReplaceScan()) pickPhotos("gallery", "scan"); break;
+    case "upload-more": pickPhotos("gallery", "add"); break;
+    case "photo-remove":
+      ui.scan.photos.splice(Number(el.dataset.idx), 1);
+      if (!ui.scan.photos.length) ui.scan = null;
+      render();
+      break;
     case "scan-run": runScan(); break;
     case "scan-cancel":
       if (ui.scan?.status === "review" && ui.scan.result.items.length &&
@@ -747,8 +842,9 @@ document.addEventListener("click", (e) => {
       break;
     case "scan-accept": acceptScan(); break;
     case "add": openItemForm(); break;
-    case "add-snap": openItemForm(); takePhoto("single"); break;
-    case "form-snap": takePhoto("single"); break;
+    case "add-snap": openItemForm(); pickPhotos("camera", "single"); break;
+    case "form-camera": pickPhotos("camera", "single"); break;
+    case "form-gallery": pickPhotos("gallery", "single"); break;
     case "form-save": saveItemForm(); break;
     case "form-delete": {
       const item = findItem(ui.editing);
