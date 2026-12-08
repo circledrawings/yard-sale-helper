@@ -254,7 +254,7 @@ function renderScan() {
 
   const chosen = r.items.filter((i) => i.keep).length;
   const tagged = s.photos
-    .map((p, i) => (r.items.some((it) => it.photoIdx === i) ? taggedPhotoHtml(i) : ""))
+    .map((p, i) => (r.items.some((it) => it.photoIdx === i) ? `<div class="tag-frame">${taggedPhotoHtml(i)}</div>` : ""))
     .filter(Boolean);
   return `
     <div class="stack">
@@ -318,6 +318,20 @@ function tagPoint(box) {
   };
 }
 
+/** A short name for a label, keeping the main word (it comes last): "Large brown teddy bear" → "Teddy bear". */
+function tagName(name) {
+  let n = String(name || "").trim();
+  const cut = n.search(/\s(with|in|for|on|from|-|–)\s|[,(:;]/i);
+  if (cut > 3) n = n.slice(0, cut).trim();
+  if (n.length > 18) {
+    const words = n.split(/\s+/);
+    let out = words.pop();
+    while (words.length && (words[words.length - 1] + " " + out).length <= 18) out = words.pop() + " " + out;
+    n = out.replace(/^(&|and|or)\s+/i, "");
+  }
+  return n.charAt(0).toUpperCase() + n.slice(1);
+}
+
 /** One photo with a price label on each item found in it, joined to the item by a line. */
 function taggedPhotoHtml(photoIdx, style = "") {
   const s = ui.scan;
@@ -336,8 +350,8 @@ function taggedPhotoHtml(photoIdx, style = "") {
         const icon = it.maybeValuable ? "💎" : it.confidence === "low" ? "⚠️" : "";
         const qty = Math.max(1, parseInt(it.quantity, 10) || 1);
         return `<button class="ptag ${cls}" data-action="tag" data-tag="${idx}" title="${esc(it.name)}"
-          data-ax="${pt.x.toFixed(4)}" data-ay="${pt.y.toFixed(4)}" style="animation-delay:${n * 70}ms"
-          >${icon}${money(parseMoney(it.price))}${qty > 1 ? `<span class="q">×${qty}</span>` : ""}</button>`;
+          data-ax="${pt.x.toFixed(4)}" data-ay="${pt.y.toFixed(4)}" data-price="${parseMoney(it.price)}" style="animation-delay:${n * 70}ms"
+          ><span class="nm">${esc(tagName(it.name))}</span><span class="pr">${icon}${money(parseMoney(it.price))}${qty > 1 ? `<span class="q">×${qty}</span>` : ""}</span></button>`;
       }).join("")}
     </div>`;
 }
@@ -368,7 +382,9 @@ function declutterTags(root) {
     });
     // Where labels may go: inside the photo, or in the camera, anywhere between the top and bottom bars.
     let area = { l: 2, t: 2, r: W - 2, b: H - 2 };
-    if (box.closest("#cam-stage")) {
+    const frame = box.parentElement.classList.contains("tag-frame") ? box.parentElement : null;
+    if (frame) area = { l: 4, r: W - 4, t: -130, b: H + 130 }; // dark strip above/below grows to fit
+    else if (box.closest("#cam-stage")) {
       const rc = box.getBoundingClientRect();
       area = {
         l: 4 - rc.left, r: window.innerWidth - 4 - rc.left,
@@ -380,7 +396,7 @@ function declutterTags(root) {
     const dots = tags.map((t) => (t.mine = { l: t.x - 7, r: t.x + 7, t: t.y - 7, b: t.y + 7 }));
     const labels = [], lines = [];
     // Most important first (💎, then pricier things) so they get the best spots.
-    const rank = (t) => (t.el.classList.contains("gem") ? 1e6 : 0) + parseMoney(t.el.textContent.split("×")[0]);
+    const rank = (t) => (t.el.classList.contains("gem") ? 1e6 : 0) + Number(t.el.dataset.price || 0);
     tags.sort((a, b) => rank(b) - rank(a) || a.y - b.y);
     for (const t of tags) {
       // Candidate spots for the label's centre, relative to the dot. Up and to the right is the favourite.
@@ -418,6 +434,10 @@ function declutterTags(root) {
       labels.push(best.box1);
       lines.push(...best.segs);
       t.el._off = { dx: best.dx, dy: best.dy };
+    }
+    if (frame) {
+      frame.style.paddingTop = `${Math.max(0, Math.ceil(-Math.min(...labels.map((p) => p.t))) + 6)}px`;
+      frame.style.paddingBottom = `${Math.max(0, Math.ceil(Math.max(...labels.map((p) => p.b)) - H) + 6)}px`;
     }
     layoutTags(box);
   });

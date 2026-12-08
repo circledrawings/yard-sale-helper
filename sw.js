@@ -1,6 +1,6 @@
 // Offline support: cache the app's own files so it opens without internet.
 // (Pricing photos with AI still needs a connection.)
-const CACHE = "yardsale-v7";
+const CACHE = "yardsale-v8";
 const SHELL = [
   "./", "index.html", "styles.css", "app.js", "ai.js", "image.js", "tracker.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png",
