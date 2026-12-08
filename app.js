@@ -1142,6 +1142,10 @@ function drawCam() {
   const stage = $("#cam-stage"), top = $("#cam-top"), bottom = $("#cam-bottom");
   const closeBtn = `<button class="cam-round" data-action="cam-close" aria-label="Close camera">✕</button>`;
   const spacer = `<span style="width:44px;flex:none"></span>`;
+  const demoNote = state.settings.demo
+    ? `<div class="cam-demo"><span>🧪 <b>Demo mode:</b> you get made-up items, not what's in your photo.</span>
+         <button class="btn light sm" data-action="cam-settings">Use real pricing</button></div>`
+    : "";
   const liveBtn = cam.stream && cam.tracker.active
     ? `<button class="cam-round" data-action="cam-live" aria-label="${cam.live ? "Freeze the picture" : "Go back to live camera"}"
          title="${cam.live ? "Freeze the picture" : "Live camera"}">${cam.live ? "📌" : "🎥"}</button>`
@@ -1164,7 +1168,7 @@ function drawCam() {
       <div class="cam-total">${cam.added
         ? `<div class="v">${money(cam.addedTotal)}</div><div class="l">${cam.added} item${cam.added === 1 ? "" : "s"} added so far</div>`
         : `<div class="l" style="margin-top:13px">Point at your stuff and tap the big button</div>`}</div>${spacer}`;
-    bottom.innerHTML = `
+    bottom.innerHTML = `${demoNote}
       <div class="cam-row">
         <button class="cam-round" data-action="cam-gallery" aria-label="Upload photos instead">🖼️</button>
         <button class="shutter" data-action="cam-shoot" aria-label="Take photo and price it"></button>
@@ -1217,7 +1221,7 @@ function drawCam() {
       <div class="l">${t.count} piece${t.count === 1 ? "" : "s"}${state.settings.demo ? " · 🧪 demo prices" : ""}${t.gems ? ` · ${t.gems} 💎 to check` : ""}</div>
     </div>${liveBtn}`;
   bottom.innerHTML = s.result.items.length
-    ? `<p class="cam-msg">${cam.live && liveBtn !== spacer ? "Move around, the tags stay on your stuff. Tap one to change it." : "Tap a tag to change it"}</p>
+    ? `${demoNote || `<p class="cam-msg">${cam.live && liveBtn !== spacer ? "Move around, the tags stay on your stuff. Tap one to change it." : "Tap a tag to change it"}</p>`}
        <div class="cam-row">
          <button class="btn light" data-action="cam-retake">↺ Retake</button>
          <button class="btn primary big" style="flex:1" data-action="scan-accept" ${rows ? "" : "disabled"}>✓ Add ${rows} · ${money(t.total)}</button>
@@ -1334,6 +1338,7 @@ document.addEventListener("click", (e) => {
     case "cam-shoot": captureFrame(); break;
     case "cam-retake": ui.scan = null; cam.tracker.reset(); renderCam(); break;
     case "cam-live": cam.live = !cam.live; renderCam(); break;
+    case "cam-settings": ui.scan = null; closeCamera(); ui.tab = "settings"; render(); break;
     case "cam-close": closeCamera(); break;
     case "cam-list": closeCamera(true); break;
     case "cam-gallery": if (closeCamera()) pickPhotos("gallery", "scan"); break;

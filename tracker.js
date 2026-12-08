@@ -1,4 +1,4 @@
-// Follows how the camera moves (pan left/right/up/down and zoom in/out) so price tags can stay
+// Follows how the camera moves (pan, zoom, and tilting the phone) so price tags can stay
 // stuck to the stuff in the live view. It works on any object: it doesn't recognise things,
 // it just matches small textured patches of the picture from frame to frame.
 //
@@ -8,12 +8,24 @@ const W0 = 160;              // width of the tracking image (full level)
 const HALF0 = 6;             // patch half-size at full level (12×12 patches)
 const HALF1 = 4;             // patch half-size at half level (8×8 patches)
 const MAX_PATCHES = 30;
-const GOOD_COST = 0.55;      // how different a match may look (0 = identical)
+const GOOD_COST = 0.7;       // how different a match may look (0 = identical); real cameras are grainy
 
-const ID = () => ({ s: 1, tx: 0, ty: 0 });
-/** a∘b: apply b first, then a. Transforms are x' = s·x + t. */
-const compose = (a, b) => ({ s: a.s * b.s, tx: a.s * b.tx + a.tx, ty: a.s * b.ty + a.ty });
-const apply = (T, x, y) => ({ x: T.s * x + T.tx, y: T.s * y + T.ty });
+// A move of the picture: zoom + turn (a, b) and slide (tx, ty).
+// x' = a·x − b·y + tx,  y' = b·x + a·y + ty   (a = zoom·cos(turn), b = zoom·sin(turn))
+const ID = () => ({ a: 1, b: 0, tx: 0, ty: 0 });
+/** p∘q: do q first, then p. */
+const compose = (p, q) => ({
+  a: p.a * q.a - p.b * q.b, b: p.a * q.b + p.b * q.a,
+  tx: p.a * q.tx - p.b * q.ty + p.tx, ty: p.b * q.tx + p.a * q.ty + p.ty,
+});
+const apply = (T, x, y) => ({ x: T.a * x - T.b * y + T.tx, y: T.b * x + T.a * y + T.ty });
+/** Zoom by k and turn by th around the point (cx, cy). */
+const around = (k, th, cx, cy) => {
+  const a = k * Math.cos(th), b = k * Math.sin(th);
+  return { a, b, tx: cx - (a * cx - b * cy), ty: cy - (b * cx + a * cy) };
+};
+const zoomOf = (T) => Math.hypot(T.a, T.b);
+const turnOf = (T) => Math.atan2(T.b, T.a);
 const median = (arr) => {
   if (!arr.length) return 0;
   const a = [...arr].sort((p, q) => p - q);
@@ -120,21 +132,33 @@ function pickPatches(img) {
   return out.slice(0, MAX_PATCHES);
 }
 
-/** Best pan + zoom that moves points P onto points Q, ignoring bad matches. */
+/** Best slide + zoom + turn that moves points P onto points Q, ignoring bad matches. */
 function fit(P, Q) {
-  const ratios = [];
+  const ratios = [], turns = [];
   for (let i = 0; i < P.length; i++) {
     for (let j = i + 1; j < P.length; j++) {
-      const dp = Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y);
-      if (dp > 20) ratios.push(Math.hypot(Q[i].x - Q[j].x, Q[i].y - Q[j].y) / dp);
+      const px = P[j].x - P[i].x, py = P[j].y - P[i].y, qx = Q[j].x - Q[i].x, qy = Q[j].y - Q[i].y;
+      const dp = Math.hypot(px, py);
+      if (dp <= 20) continue;
+      ratios.push(Math.hypot(qx, qy) / dp);
+      let d = Math.atan2(qy, qx) - Math.atan2(py, px);
+      if (d > Math.PI) d -= 2 * Math.PI;
+      if (d < -Math.PI) d += 2 * Math.PI;
+      turns.push(d);
     }
   }
-  const s = Math.min(2.5, Math.max(0.4, ratios.length ? median(ratios) : 1));
-  const tx = median(P.map((p, i) => Q[i].x - s * p.x));
-  const ty = median(P.map((p, i) => Q[i].y - s * p.y));
-  const inliers = P.filter((p, i) => Math.hypot(s * p.x + tx - Q[i].x, s * p.y + ty - Q[i].y) < 2.5).length;
-  return { s, tx, ty, inliers };
+  const k = Math.min(2.5, Math.max(0.4, ratios.length ? median(ratios) : 1));
+  const th = Math.min(0.6, Math.max(-0.6, turns.length ? median(turns) : 0));
+  const a = k * Math.cos(th), b = k * Math.sin(th);
+  const tx = median(P.map((p, i) => Q[i].x - (a * p.x - b * p.y)));
+  const ty = median(P.map((p, i) => Q[i].y - (b * p.x + a * p.y)));
+  const T = { a, b, tx, ty };
+  const inliers = P.filter((p, i) => { const m = apply(T, p.x, p.y); return Math.hypot(m.x - Q[i].x, m.y - Q[i].y) < 3; }).length;
+  return { T, inliers };
 }
+
+// Extra guesses to try after losing track: [zoom, turn].
+const OTHERS = [[0.87, 0], [1.15, 0], [1, 0.15], [1, -0.15], [0.76, 0], [1.3, 0], [1, 0.3], [1, -0.3]];
 
 export class SceneTracker {
   constructor() {
@@ -144,15 +168,18 @@ export class SceneTracker {
   }
 
   reset() {
-    this.ref = null;      // the frame we compare against
-    this.base = ID();     // capture frame → ref frame
-    this.T = ID();        // ref frame → current frame
-    this.shown = ID();    // smoothed capture → current, for display
+    this.home = null;      // the moment the photo was taken (never changes)
+    this.cur = null;       // the frame we compare against right now
+    this.base = ID();      // photo → cur
+    this.T = ID();         // cur → live frame
+    this.shown = ID();     // smoothed photo → live frame, for display
+    this.lastGood = ID();  // photo → live frame, last time we were sure
     this.lost = false;
     this.lostFrames = 0;
+    this.frame = 0;
   }
 
-  get active() { return !!this.ref; }
+  get active() { return !!this.home; }
 
   grab(video) {
     const vw = video.videoWidth, vh = video.videoHeight;
@@ -166,87 +193,112 @@ export class SceneTracker {
     return { g, w, h };
   }
 
+  makeRef(f) {
+    const f1 = downsample(f);
+    return {
+      f1,
+      patches: pickPatches(f).map((p) => ({
+        x: p.x, y: p.y,
+        p0: cutPatch(f, p.x, p.y, HALF0),
+        p1: cutPatch(f1, p.x >> 1, p.y >> 1, HALF1),
+      })),
+    };
+  }
+
   /** Call at the moment the photo is taken. */
   start(video) {
     const f = this.grab(video);
     if (!f) return false;
     this.reset();
     this.size = { w: f.w, h: f.h };
-    this.setRef(f);
+    this.home = this.cur = this.makeRef(f);
     return true;
   }
 
-  setRef(f) {
-    this.ref = f;
-    this.ref1 = downsample(f);
-    this.patches = pickPatches(f).map((p) => ({
-      x: p.x, y: p.y,
-      p0: cutPatch(f, p.x, p.y, HALF0),
-      p1: cutPatch(this.ref1, p.x >> 1, p.y >> 1, HALF1),
-    }));
-    this.T = ID();
+  /** Find a reference frame's patches in the live frame f, starting from the guess `pred`. */
+  match(ref, pred, f, f1, radius, tries) {
+    if (ref.patches.length < 5) return null;
+    // 1) Rough move, on the half-size picture with a wide search; keep the best of the guesses.
+    let guess = null;
+    for (const [k, th] of tries) {
+      const Tk = compose(around(k, th, f.w / 2, f.h / 2), pred);
+      const shifts = [];
+      for (const p of ref.patches) {
+        const q = apply(Tk, p.x, p.y);
+        const m = search(f1, p.p1, HALF1, q.x / 2, q.y / 2, radius);
+        if (m && m.cost < GOOD_COST) shifts.push({ dx: m.x * 2 - q.x, dy: m.y * 2 - q.y });
+      }
+      if (!guess || shifts.length > guess.shifts.length) guess = { Tk, shifts };
+      if (shifts.length >= ref.patches.length * 0.7) break;
+    }
+    const roughX = median(guess.shifts.map((s) => s.dx)), roughY = median(guess.shifts.map((s) => s.dy));
+    // 2) Exact spot of each patch, on the full picture, near the rough guess.
+    const P = [], Q = [];
+    for (const p of ref.patches) {
+      const q = apply(guess.Tk, p.x, p.y);
+      const m = search(f, p.p0, HALF0, q.x + roughX, q.y + roughY, 3);
+      if (m && m.cost < GOOD_COST) { P.push({ x: p.x, y: p.y }); Q.push({ x: m.x, y: m.y }); }
+    }
+    if (P.length < 5) return null;
+    const F = fit(P, Q);
+    if (F.inliers < 5) return null;
+    return { T: F.T, inliers: F.inliers, n: ref.patches.length };
   }
 
   /** Call often (10–30 times a second) while the camera is live. */
   update(video) {
-    if (!this.ref) return;
+    if (!this.home) return;
     const f = this.grab(video);
     if (!f) return;
-    if (f.w !== this.size.w || f.h !== this.size.h) { this.lost = true; return; } // phone was rotated
-    if (this.patches.length < 4) { this.lost = true; return; }
+    if (f.w !== this.size.w || f.h !== this.size.h) return this.markLost(); // phone was turned sideways
     const f1 = downsample(f);
+    this.frame++;
+    const lostTries = () => [[1, 0], OTHERS[this.lostFrames % OTHERS.length]];
+    let r = null;
 
-    // 1) Rough move, on the half-size picture with a wide search. If we lost track, also try
-    //    "zoomed in a bit" and "zoomed out a bit" guesses, and keep the one that matches best.
-    const r1 = this.lost ? 14 : 8;
-    const scales = this.lost ? [1, 0.87, 1.15, 0.76, 1.3] : [1];
-    let guess = null;
-    for (const k of scales) {
-      const Tk = compose({ s: k, tx: ((1 - k) * f.w) / 2, ty: ((1 - k) * f.h) / 2 }, this.T);
-      const shifts = [];
-      for (const p of this.patches) {
-        const pred = apply(Tk, p.x, p.y);
-        const m = search(f1, p.p1, HALF1, pred.x / 2, pred.y / 2, r1);
-        if (m && m.cost < GOOD_COST) shifts.push({ dx: m.x * 2 - pred.x, dy: m.y * 2 - pred.y });
+    // A) Now and then (and whenever lost) look for the original photo itself. When it's found,
+    //    any small errors that built up are wiped out, and after losing track this is how we
+    //    find your stuff again.
+    if (this.cur !== this.home && (this.lost || this.frame % 6 === 0)) {
+      const total = compose(this.T, this.base);
+      const pred = this.lost ? (this.lostFrames % 2 ? ID() : this.lastGood) : total;
+      const near = this.lost || (Math.abs(zoomOf(total) - 1) < 0.3 && Math.abs(turnOf(total)) < 0.25);
+      if (near) {
+        const h = this.match(this.home, pred, f, f1, this.lost ? 14 : 5, this.lost ? lostTries() : [[1, 0]]);
+        if (h && h.inliers >= Math.max(6, h.n * 0.5)) {
+          this.cur = this.home;
+          this.base = ID();
+          this.T = h.T;
+          r = h;
+        }
       }
-      if (!guess || shifts.length > guess.shifts.length) guess = { Tk, shifts };
-      if (shifts.length >= this.patches.length * 0.7) break;
-    }
-    const Tg = guess.Tk, shifts = guess.shifts;
-    const roughX = median(shifts.map((s) => s.dx)), roughY = median(shifts.map((s) => s.dy));
-
-    // 2) Exact spot of each patch, on the full picture, near the rough guess.
-    const P = [], Q = [];
-    for (const p of this.patches) {
-      const pred = apply(Tg, p.x, p.y);
-      const m = search(f, p.p0, HALF0, pred.x + roughX, pred.y + roughY, 3);
-      if (m && m.cost < GOOD_COST) { P.push({ x: p.x, y: p.y }); Q.push({ x: m.x, y: m.y }); }
     }
 
-    const T = P.length >= 5 ? fit(P, Q) : null;
-    this.debug = { patches: this.patches.length, rough: shifts.length, matched: P.length, inliers: T?.inliers ?? 0 };
-    if (!T || T.inliers < 5) return this.markLost();
-
-    this.T = { s: T.s, tx: T.tx, ty: T.ty };
+    // B) Normal case: follow the frame we're comparing against.
+    if (!r) {
+      r = this.match(this.cur, this.T, f, f1, this.lost ? 14 : 8, this.lost ? lostTries() : [[1, 0]]);
+      if (r) this.T = r.T;
+    }
+    this.debug = { inliers: r?.inliers ?? 0, patches: r?.n ?? this.cur.patches.length, home: this.cur === this.home };
+    if (!r) return this.markLost();
     this.lost = false;
     this.lostFrames = 0;
 
-    // 3) Moved a lot from the reference? Start comparing against this frame instead,
-    //    so tracking keeps working over long pans and big zooms.
-    const far = Math.abs(T.s - 1) > 0.12 || Math.hypot(T.tx, T.ty) > f.w * 0.22 || T.inliers < this.patches.length * 0.6;
-    if (far) {
+    // C) Moved a lot from the frame we compare against? Compare against this frame from now on,
+    //    so tracking keeps working over long pans and big zooms. Only when we're sure of the match.
+    const far = Math.abs(zoomOf(r.T) - 1) > 0.12 || Math.abs(turnOf(r.T)) > 0.12 ||
+      Math.hypot(r.T.tx, r.T.ty) > f.w * 0.22 || r.inliers < r.n * 0.6;
+    if (far && r.inliers >= 8) {
       this.base = compose(this.T, this.base);
-      this.setRef(f);
+      this.cur = this.makeRef(f);
+      this.T = ID();
     }
 
     // Smooth what's shown so tags don't jitter.
     const target = compose(this.T, this.base);
-    const a = 0.6;
-    this.shown = {
-      s: this.shown.s + (target.s - this.shown.s) * a,
-      tx: this.shown.tx + (target.tx - this.shown.tx) * a,
-      ty: this.shown.ty + (target.ty - this.shown.ty) * a,
-    };
+    this.lastGood = target;
+    const mix = (k) => this.shown[k] + (target[k] - this.shown[k]) * 0.6;
+    this.shown = { a: mix("a"), b: mix("b"), tx: mix("tx"), ty: mix("ty") };
   }
 
   markLost() {
@@ -256,8 +308,8 @@ export class SceneTracker {
 
   /** Where a point of the original photo (0..1, 0..1) is now in the live frame (0..1, 0..1). */
   map(nx, ny) {
-    if (!this.ref) return { x: nx, y: ny };
+    if (!this.home) return { x: nx, y: ny };
     const p = apply(this.shown, nx * this.size.w, ny * this.size.h);
-    return { x: p.x / this.size.w, y: p.y / this.size.h, s: this.shown.s };
+    return { x: p.x / this.size.w, y: p.y / this.size.h };
   }
 }
