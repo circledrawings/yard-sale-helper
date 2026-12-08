@@ -29,6 +29,7 @@ For real pricing, paste a Claude API key in Settings (from platform.claude.com).
 - `ai.js`: photo → pricing server (or your own key) → list of items with prices
 - `pricing.js`: the AI prompt and answer format, shared with the server
 - `config.js`: the pricing server's address
+- `billing.js`: buying the Sale pass (25 more scans) with Google Play Billing
 - `server/`: the pricing server (Cloudflare Worker)
 - `image.js`: resizing, thumbnails, blur/darkness check (on-device)
 - `tracker.js`: follows the camera's pan and zoom on-device so price tags stay on the items
@@ -37,10 +38,12 @@ For real pricing, paste a Claude API key in Settings (from platform.claude.com).
 ## Pricing server
 Photos are priced by a small Cloudflare Worker in `server/` that holds the Claude API key,
 gives each phone 3 free scans and caps daily use (see `server/README.md`). The app finds it
-through `config.js`. For your own testing you can still put a key in Settings → "For the
+through `config.js`. After the free scans, people can buy the **Sale pass: 25 scans for
+$3.99** inside the Android app (Google Play Billing; on the website the app just says so). For your own testing you can still put a key in Settings → "For the
 developer", or use Demo mode.
 
 ## Before publishing to the Play Store
-- **Add payments** (e.g. 3 free scans, then a $2.99 "sale pass").
+- **Switch on payments**: create the `sale_pass_25` product in Play Console and connect the
+  server to Google (see `server/README.md`).
 - **Host it on HTTPS** and wrap it as an Android app with PWABuilder / Bubblewrap (a Trusted
-  Web Activity), which needs PNG icons (192px and 512px).
+  Web Activity) **with Play Billing turned on**, package `io.github.circledrawings.yardsalehelper`.

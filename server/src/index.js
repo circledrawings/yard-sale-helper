@@ -11,11 +11,17 @@
 // Photos are never stored. The database only holds a random ID per phone, scan counts,
 // and a scrambled (hashed) form of internet addresses for the daily limit.
 //
-//   POST /scan    {device, image}  → {result, scansLeft}
-//   GET  /status?device=…          → {scansLeft, freeScans}
+//   POST /scan      {device, image}                    → {result, scansLeft}
+//   GET  /status?device=…                              → {scansLeft, freeScans}
+//   POST /purchase  {device, productId, purchaseToken} → {scansLeft, added}
+//        (a Google Play purchase: checked with Google, then the scans are added once)
 
 import Anthropic from "@anthropic-ai/sdk";
 import { DEFAULT_MODEL, scanRequest, readScanResponse } from "../../pricing.js";
+import { checkPurchase, consumePurchase } from "./play.js";
+
+/** What can be bought on Google Play, and how many scans each adds. Keep in step with ../../billing.js. */
+const PRODUCTS = { sale_pass_25: 25 };
 
 const DEVICE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_IMAGE_CHARS = 7_000_000; // about 5 MB of JPEG, far more than the app ever sends
@@ -30,6 +36,7 @@ export default {
     try {
       if (request.method === "POST" && url.pathname === "/scan") return await scan(request, env, cors);
       if (request.method === "GET" && url.pathname === "/status") return await status(url, env, cors);
+      if (request.method === "POST" && url.pathname === "/purchase") return await purchase(request, env, cors);
       return json({ error: "not_found", message: "Nothing here." }, 404, cors);
     } catch (err) {
       console.error("unexpected", err?.message);
@@ -80,6 +87,68 @@ async function status(url, env, cors) {
   const row = await env.DB.prepare("SELECT used, credits FROM devices WHERE id = ?").bind(device).first();
   const free = freeScans(env);
   return json({ scansLeft: scansLeft(row || { used: 0, credits: 0 }, free), freeScans: free }, 200, cors);
+}
+
+/**
+ * A Google Play purchase. Safe to send the same purchase more than once (the app re-sends
+ * any purchase it isn't sure arrived): each purchase adds its scans only the first time.
+ */
+async function purchase(request, env, cors) {
+  let body;
+  try { body = await request.json(); } catch { body = null; }
+  const device = String(body?.device || "");
+  const productId = String(body?.productId || "");
+  const token = String(body?.purchaseToken || "");
+  const scans = PRODUCTS[productId];
+  if (!DEVICE_RE.test(device) || !scans || !token || token.length > 2000) {
+    return json({ error: "bad_request", message: "Bad request." }, 400, cors);
+  }
+  if (!env.GOOGLE_SERVICE_ACCOUNT || !env.PLAY_PACKAGE) {
+    return json({ error: "not_ready", message: "We couldn't add your scans just yet. They'll be added next time you open the app." }, 503, cors);
+  }
+  const db = env.DB;
+  const left = async () => {
+    const row = await db.prepare("SELECT used, credits FROM devices WHERE id = ?").bind(device).first();
+    return scansLeft(row || { used: 0, credits: 0 }, freeScans(env));
+  };
+
+  // Already counted? Just make sure Google knows it's used up, and answer.
+  const seen = await db.prepare("SELECT device FROM purchases WHERE token = ?").bind(token).first();
+  if (seen) {
+    await consumePurchase(env, productId, token).catch(() => {}); // fine if it already was
+    return json({ scansLeft: await left(), added: 0 }, 200, cors);
+  }
+
+  let p;
+  try {
+    p = await checkPurchase(env, productId, token);
+  } catch (err) {
+    console.error("play check", err.message);
+    return json({ error: "play", message: "Couldn't reach Google Play to confirm your purchase. It will be added next time you open the app." }, 502, cors);
+  }
+  if (p.state === "pending") {
+    return json({ error: "pending", message: "Your payment is still being processed. Your scans will appear once it's done." }, 202, cors);
+  }
+  if (p.state !== "purchased" || p.consumed) {
+    return json({ error: "invalid_purchase", message: "That purchase couldn't be confirmed." }, 402, cors);
+  }
+
+  // Count it once (the token is the key, so a repeat can't add scans twice), then add the scans.
+  const now = new Date().toISOString();
+  const ins = await db.prepare(
+    `INSERT INTO purchases (token, device, product, scans, order_id, test, created)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(token) DO NOTHING RETURNING token`,
+  ).bind(token, device, productId, scans, p.orderId, p.test ? 1 : 0, now).first();
+  if (ins) {
+    await db.batch([
+      db.prepare("INSERT INTO devices (id, used, credits, created) VALUES (?1, 0, 0, ?2) ON CONFLICT(id) DO NOTHING").bind(device, now),
+      db.prepare("UPDATE devices SET credits = credits + ?2 WHERE id = ?1").bind(device, scans),
+    ]);
+  }
+  // Tell Google it's used up so the pack can be bought again. If this fails, the app re-sends
+  // the purchase later and we try again (Google refunds purchases not confirmed within 3 days).
+  await consumePurchase(env, productId, token).catch((e) => console.error("play consume", e.message));
+  return json({ scansLeft: await left(), added: ins ? scans : 0 }, 200, cors);
 }
 
 /* ---------- Scan counting ---------- */
@@ -134,7 +203,7 @@ async function reserve(env, device, ip, day) {
       db.prepare("UPDATE days SET count = count - 1 WHERE day = ?1").bind(day),
       db.prepare("UPDATE ip_days SET count = count - 1 WHERE ip = ?1 AND day = ?2").bind(ip, day),
     ]);
-    return { ok: false, status: 402, error: "out_of_scans", scansLeft: 0, message: `You've used your ${free} free scans.` };
+    return { ok: false, status: 402, error: "out_of_scans", scansLeft: 0, message: "You're out of scans." };
   }
   return { ok: true, device, ip, day, paid: row.used > free, scansLeft: scansLeft(row, free) };
 }

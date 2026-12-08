@@ -15,3 +15,12 @@ CREATE TABLE IF NOT EXISTS days (
   day TEXT PRIMARY KEY,
   count INTEGER NOT NULL DEFAULT 0   -- scans by everyone that day
 );
+CREATE TABLE IF NOT EXISTS purchases (
+  token TEXT PRIMARY KEY,            -- Google Play purchase token (each purchase counts once)
+  device TEXT NOT NULL,              -- the phone that got the scans
+  product TEXT NOT NULL,
+  scans INTEGER NOT NULL,
+  order_id TEXT,
+  test INTEGER NOT NULL DEFAULT 0,   -- 1 = a Google test purchase (no real money)
+  created TEXT
+);

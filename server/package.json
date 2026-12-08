@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "wrangler dev --port 8787",
     "mock": "node test/mock-anthropic.mjs",
+    "mock:google": "node test/mock-google.mjs",
     "db:local": "wrangler d1 execute yard-sale-helper --local --file=schema.sql",
     "db:remote": "wrangler d1 execute yard-sale-helper --remote --file=schema.sql",
     "deploy": "wrangler deploy"

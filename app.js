@@ -2,6 +2,7 @@ import { loadImage, toJpegDataUrl, makeThumb, checkQuality } from "./image.js";
 import { priceItemsInPhoto, priceViaServer, serverStatus, demoPriceItems, DEFAULT_MODEL, roundPrice } from "./ai.js";
 import { SERVER_URL } from "./config.js";
 import { SceneTracker } from "./tracker.js";
+import { canBuy, packPrice, buyPack, restorePurchases, PACK_SCANS, FALLBACK_PRICE } from "./billing.js";
 
 /* =====================================================================
    Saved data (kept on this device in localStorage)
@@ -49,6 +50,10 @@ const ui = {
   paid: "",
   method: "cash",
   search: "",
+  scansLeft: undefined, // from the server; undefined = not known yet
+  canBuy: false, // true inside the Google Play app, where scans can be bought
+  packPrice: FALLBACK_PRICE,
+  buying: false,
 };
 
 /* =====================================================================
@@ -147,7 +152,9 @@ async function aiPrice(jpegDataUrl) {
     return r;
   } catch (e) {
     if (e.scansLeft !== undefined) ui.scansLeft = e.scansLeft;
-    if (e.code === "out_of_scans") throw new Error(`${e.message} More scans are coming soon. You can still add items by hand.`);
+    if (e.code === "out_of_scans") {
+      throw new Error(`${e.message} ${ui.canBuy ? `Get ${PACK_SCANS} more with the Sale pass, or add items by hand.` : "You can still add items by hand."}`);
+    }
     throw e;
   }
 }
@@ -159,6 +166,53 @@ async function refreshScansLeft() {
     const r = await serverStatus({ server: SERVER_URL, device: deviceId() });
     if (ui.scansLeft !== r.scansLeft) { ui.scansLeft = r.scansLeft; render(); }
   } catch { /* offline: just don't show it */ }
+}
+
+/** Using the Yard Sale Helper server (not Demo mode, not the developer's own key). */
+const serverMode = () => !!SERVER_URL && !state.settings.apiKey && !state.settings.demo;
+const outOfScans = () => serverMode() && ui.scansLeft !== undefined && ui.scansLeft <= 0;
+
+/* ---------- Buying more scans (the Sale pass, through Google Play) ---------- */
+
+/** The "get more scans" button, or a note on the website, where buying isn't possible. */
+function buyPassHtml(cls = "btn primary block") {
+  if (!serverMode()) return "";
+  if (!ui.canBuy) return `<p class="small muted" style="margin:0">Need more scans? Get the Sale pass (${PACK_SCANS} scans) in the Yard Sale Helper app on Google Play.</p>`;
+  return `<button class="${cls}" data-action="buy-pass" ${ui.buying ? "disabled" : ""}>
+    ${ui.buying ? "Opening Google Play…" : `🎟️ Get ${PACK_SCANS} more scans · ${esc(ui.packPrice)}`}</button>`;
+}
+
+async function buyPass() {
+  if (ui.buying) return;
+  ui.buying = true;
+  render();
+  try {
+    const r = await buyPack({ server: SERVER_URL, device: deviceId() });
+    if (r) {
+      ui.scansLeft = r.scansLeft;
+      toast(`Sale pass added: ${PACK_SCANS} more scans ✅`);
+      if (ui.scan?.status === "error") ui.scan.bought = true, ui.scan.error = `Sale pass added! You have ${r.scansLeft} scans. Tap "Try again" to price this photo.`;
+    }
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    ui.buying = false;
+    render();
+  }
+}
+
+/** On start: see if buying works here, get the price, and add any purchase that didn't arrive. */
+async function setupBilling() {
+  if (!SERVER_URL || !(await canBuy())) return;
+  ui.canBuy = true;
+  ui.packPrice = await packPrice();
+  render();
+  const r = await restorePurchases({ server: SERVER_URL, device: deviceId() });
+  if (r) {
+    ui.scansLeft = r.scansLeft;
+    toast(`Sale pass added: ${PACK_SCANS} more scans ✅`);
+    render();
+  }
 }
 
 const scansLeftText = () =>
@@ -273,8 +327,8 @@ function renderScan() {
       <div class="stack">
         ${back}
         ${photosHtml(false)}
-        <div class="notice warn">😕 ${esc(s.error)}</div>
-        <button class="btn primary block" data-action="scan-run">Try again</button>
+        <div class="notice ${s.bought ? "ok" : "warn"}">${s.bought ? "✅" : "😕"} ${esc(s.error)}</div>
+        ${outOfScans() ? buyPassHtml() : `<button class="btn primary block" data-action="scan-run">Try again</button>`}
         <button class="btn block" data-action="add">＋ Add items by hand instead</button>
       </div>`;
   }
@@ -626,6 +680,7 @@ async function startScanWithFiles(files, add = false) {
 async function runScan() {
   const s = ui.scan;
   s.status = "loading";
+  s.bought = false;
   s.done = 0;
   render();
 
@@ -1057,7 +1112,8 @@ function renderSettings() {
 
     <h2>AI pricing</h2>
     <div class="card stack">
-      ${SERVER_URL && !s.apiKey && !s.demo ? `<p style="margin:0">🔎 Photos are priced by the Yard Sale Helper server.${scansLeftText() ? ` <b>${scansLeftText()}.</b>` : ""}</p>` : ""}
+      ${serverMode() ? `<p style="margin:0">🔎 Photos are priced by the Yard Sale Helper server.${scansLeftText() ? ` <b>${scansLeftText()}.</b>` : ""}</p>
+        ${buyPassHtml("btn block")}` : ""}
       <label class="row" style="cursor:pointer">
         <input type="checkbox" id="set-demo" ${s.demo ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--green)">
         <span><b>Demo mode</b><br><span class="small muted">Fake results, so you can try the app for free.</span></span>
@@ -1174,7 +1230,7 @@ function closeCamera(keepScan = false) {
 async function captureFrame() {
   const v = $("#cam-video");
   if (cam.capturing) return;
-  if (scansLeftText() && ui.scansLeft <= 0) return toast("You've used your free scans. More scans are coming soon.");
+  if (outOfScans()) return toast(ui.canBuy ? `You're out of scans. Tap "Get ${PACK_SCANS} more scans".` : "You're out of scans. You can still add items by hand.");
   if (!v.videoWidth) return toast("Camera isn't ready yet.");
   cam.capturing = true;
   try {
@@ -1243,7 +1299,7 @@ function drawCam() {
       <div class="cam-total">${cam.added
         ? `<div class="v">${money(cam.addedTotal)}</div><div class="l">${cam.added} item${cam.added === 1 ? "" : "s"} added so far${scansLeftText() ? ` · ${scansLeftText()}` : ""}</div>`
         : `<div class="l" style="margin-top:13px">Point at your stuff and tap the big button${scansLeftText() ? ` · ${scansLeftText()}` : ""}</div>`}</div>${spacer}`;
-    bottom.innerHTML = `${demoNote}
+    bottom.innerHTML = `${demoNote}${outOfScans() && ui.canBuy ? `<div class="cam-buy">${buyPassHtml("btn primary")}</div>` : ""}
       <div class="cam-row">
         <button class="cam-round" data-action="cam-gallery" aria-label="Upload photos instead">🖼️</button>
         <button class="shutter" data-action="cam-shoot" aria-label="Take photo and price it"></button>
@@ -1278,10 +1334,10 @@ function drawCam() {
     stage.innerHTML = plain;
     top.innerHTML = closeBtn;
     bottom.innerHTML = `
-      <p class="cam-msg">😕 ${esc(s.error)}</p>
+      <p class="cam-msg">${s.bought ? "✅" : "😕"} ${esc(s.error)}</p>
       <div class="cam-row">
         <button class="btn light" data-action="cam-retake">↺ Retake</button>
-        <button class="btn primary" data-action="scan-run">Try again</button>
+        ${outOfScans() && ui.canBuy ? buyPassHtml("btn primary") : `<button class="btn primary" data-action="scan-run">Try again</button>`}
       </div>`;
     return;
   }
@@ -1512,6 +1568,7 @@ document.addEventListener("click", (e) => {
       }
       break;
     case "save-settings": saveSettings(); break;
+    case "buy-pass": buyPass(); break;
     case "wipe":
       if (confirm("Erase ALL items, sales and settings on this device? This can't be undone.")) {
         state = defaultState();
@@ -1562,3 +1619,4 @@ if ("serviceWorker" in navigator) {
 
 render();
 refreshScansLeft();
+setupBilling();

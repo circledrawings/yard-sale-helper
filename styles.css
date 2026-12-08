@@ -270,3 +270,4 @@ textarea { min-height: 120px; resize: vertical; }
   .price-sheet td, .price-sheet th { border-bottom: 1px solid #ccc; padding: 6px 4px; text-align: left; }
   .price-sheet td.p { text-align: right; font-weight: 700; }
 }
+.cam-buy { display: flex; justify-content: center; margin: 0 0 12px; }
