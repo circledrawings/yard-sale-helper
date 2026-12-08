@@ -2,8 +2,9 @@
 
 A phone-friendly web app for people holding a yard sale:
 
-1. **Items**: take a photo, or upload up to 12 from your gallery at once; AI finds each item
-   and suggests a yard-sale price.
+1. **Items**: open the live camera, point at your stuff and tap the shutter. Price tags pop
+   onto each item with the total at the top; tap a tag to change it, then add them all and
+   keep shooting. Or upload up to 12 photos from your gallery at once.
    Blurry/dark photos are flagged, unsure guesses get ⚠️, possibly valuable things get 💎.
    Add or fix anything by hand. Print price stickers (Avery 5160 size) or a price list.
 2. **Sell**: tap items to ring them up, enter a haggled price, and pick cash or card/app.

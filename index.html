@@ -32,6 +32,14 @@
   <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
   <input id="upload-input" type="file" accept="image/*" multiple hidden>
 
+  <!-- Live camera with price tags -->
+  <div id="cam" class="cam" hidden>
+    <video id="cam-video" playsinline muted autoplay></video>
+    <div id="cam-stage" class="cam-stage"></div>
+    <div id="cam-top" class="cam-top"></div>
+    <div id="cam-bottom" class="cam-bottom"></div>
+  </div>
+
   <!-- Modal -->
   <div id="modal" class="modal" hidden>
     <div class="modal-card" id="modal-card"></div>

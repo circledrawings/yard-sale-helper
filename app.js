@@ -118,6 +118,8 @@ function render() {
   else if (ui.tab === "sale") view.innerHTML = renderSell();
   else if (ui.tab === "summary") view.innerHTML = renderSummary();
   else view.innerHTML = renderSettings();
+  declutterTags(view);
+  renderCam();
 }
 
 /* ---------- Items tab ---------- */
@@ -128,7 +130,7 @@ function renderItems() {
   const gems = state.items.filter((i) => i.valuable && left(i)).length;
   const actions = `
     <div class="actions">
-      <button class="btn primary big" data-action="camera">📷 Take a photo</button>
+      <button class="btn primary big" data-action="live-camera">📷 Camera</button>
       <button class="btn primary big" data-action="upload">🖼️ Upload photos</button>
       <button class="btn" data-action="add">＋ Add by hand</button>
       <button class="btn" data-action="print-menu" ${items.length ? "" : "disabled"}>🖨️ Print prices</button>
@@ -250,11 +252,15 @@ function renderScan() {
   if (r.items.some((i) => i.maybeValuable)) notices.push(`<div class="notice gem">💎 Some things might be worth more than a yard-sale price. Check them before selling cheap.</div>`);
 
   const chosen = r.items.filter((i) => i.keep).length;
+  const tagged = s.photos
+    .map((p, i) => (r.items.some((it) => it.photoIdx === i) ? taggedPhotoHtml(i) : ""))
+    .filter(Boolean);
   return `
     <div class="stack">
       ${back}
       <h1>Found ${r.items.length} thing${r.items.length === 1 ? "" : "s"}</h1>
       ${r.items.length ? `<div class="stat hero" id="scan-total">${scanTotalHtml()}</div>` : ""}
+      ${tagged.length ? `<div>${tagged.join('<div style="height:12px"></div>')}<div class="tag-hint">Tap a price tag to change it</div></div>` : ""}
       ${notices.join("")}
       <div class="card">
         ${r.items.length ? r.items.map(foundRow).join("") : `<p class="muted">No items found. Try a closer photo, or add them by hand.</p>`}
@@ -296,6 +302,115 @@ function acceptLabel() {
   const t = scanTotals();
   const chosen = ui.scan.result.items.filter((i) => i.keep).length;
   return chosen ? `Add ${chosen} item${chosen === 1 ? "" : "s"} · ${money(t.total)}` : "Add 0 items";
+}
+
+/* ---------- Price tags drawn on the photo ---------- */
+const clamp01 = (v) => Math.min(0.97, Math.max(0.03, Number.isFinite(Number(v)) ? Number(v) : 0.5));
+
+/** Where a tag points: the middle of the item, or near the top for big background things (racks, tables). */
+function tagPoint(box) {
+  if (!box) return { x: 0.5, y: 0.5 };
+  const big = box.w * box.h > 0.2;
+  return {
+    x: clamp01(box.x + box.w / 2),
+    y: clamp01(big ? box.y + Math.min(box.h * 0.12, 0.08) : box.y + box.h / 2),
+  };
+}
+
+/** One photo with a price tag on each item found in it. */
+function taggedPhotoHtml(photoIdx, style = "") {
+  const s = ui.scan;
+  const p = s.photos[photoIdx];
+  const ratio = (p.img.naturalWidth / p.img.naturalHeight).toFixed(4);
+  const tags = s.result.items
+    .map((it, idx) => ({ it, idx }))
+    .filter(({ it }) => it.photoIdx === photoIdx);
+  return `
+    <div class="tagged" style="aspect-ratio:${ratio};${style}">
+      <img src="${p.preview}" alt="Your photo with price tags">
+      ${tags.map(({ it, idx }, n) => {
+        const pt = tagPoint(it.box);
+        const cls = !it.keep ? "off" : it.maybeValuable ? "gem" : it.confidence === "low" ? "low" : "";
+        const icon = it.maybeValuable ? "💎" : it.confidence === "low" ? "⚠️" : "";
+        const qty = Math.max(1, parseInt(it.quantity, 10) || 1);
+        return `<button class="ptag ${cls}" data-action="tag" data-tag="${idx}" title="${esc(it.name)}"
+          style="left:${(pt.x * 100).toFixed(2)}%;top:${(pt.y * 100).toFixed(2)}%;animation-delay:${n * 70}ms"
+          >${icon}${money(parseMoney(it.price))}${qty > 1 ? `<span class="q">×${qty}</span>` : ""}</button>`;
+      }).join("")}
+    </div>`;
+}
+
+/** Move tags a little (up, down or sideways, nearest free spot first) so they don't cover each other. */
+function declutterTags(root) {
+  root.querySelectorAll(".tagged").forEach((box) => {
+    const W = box.clientWidth, H = box.clientHeight;
+    if (!W || !H) return;
+    const tags = [...box.querySelectorAll(".ptag")].map((el) => {
+      el.style.marginTop = el.style.marginLeft = "0px";
+      return { el, x: (parseFloat(el.style.left) / 100) * W, y: (parseFloat(el.style.top) / 100) * H, w: el.offsetWidth, h: el.offsetHeight + 7 };
+    });
+    // Spots to try, nearest first. Sideways moves count a bit more than vertical ones.
+    const moves = [];
+    for (let dy = -90; dy <= 90; dy += 6) {
+      for (const k of [0, -1, 1, -2, 2]) moves.push({ dy, k, cost: Math.abs(dy) + Math.abs(k) * 28 });
+    }
+    moves.sort((a, b) => a.cost - b.cost);
+    // Place the most important tags first (💎 items, then pricier things) so small ones move out of their way.
+    const rank = (t) => (t.el.classList.contains("gem") ? 1e6 : 0) + parseMoney(t.el.textContent.split("×")[0]);
+    tags.sort((a, b) => rank(b) - rank(a) || a.y - b.y);
+    const placed = [];
+    const gap = 3;
+    for (const t of tags) {
+      let best = null;
+      for (const m of moves) {
+        const dx = m.k * (t.w * 0.55 + gap);
+        const l = t.x - t.w / 2 + dx, r = l + t.w, top = t.y - t.h + m.dy, bottom = t.y + m.dy;
+        if (l < -t.w * 0.25 || r > W + t.w * 0.25 || top < -t.h || bottom > H + t.h) continue;
+        if (!placed.some((p) => l < p.r + gap && r > p.l - gap && top < p.b + gap && bottom > p.t - gap)) {
+          best = { dx, dy: m.dy, l, r, t: top, b: bottom };
+          break;
+        }
+      }
+      if (!best) best = { dx: 0, dy: 0, l: t.x - t.w / 2, r: t.x + t.w / 2, t: t.y - t.h, b: t.y };
+      placed.push(best);
+      t.el.style.marginTop = `${best.dy}px`;
+      t.el.style.marginLeft = `${best.dx}px`;
+    }
+  });
+}
+
+/** Tap a tag: change the name, price or how many, or leave it out. */
+function openTagEditor(idx) {
+  const it = ui.scan.result.items[idx];
+  ui.tagEditing = idx;
+  openModal(`
+    <h2 style="margin-top:0">${esc(it.name)}</h2>
+    <div class="stack">
+      ${it.maybeValuable ? `<div class="notice gem">💎 ${esc(it.note || "Might be worth more. Check before selling cheap.")}</div>`
+        : it.note ? `<p class="small muted" style="margin:0">${esc(it.note)}</p>` : ""}
+      <label class="field"><span>What is it?</span><input type="text" id="t-name" value="${esc(it.name)}" data-noautofocus="1"></label>
+      <div class="row">
+        <label class="field" style="flex:1"><span>Price each</span><div class="money-input"><input type="text" inputmode="decimal" id="t-price" value="${esc(it.price)}"></div></label>
+        <label class="field" style="width:110px"><span>How many</span><input type="number" min="1" id="t-qty" value="${esc(it.quantity)}"></label>
+      </div>
+      <button class="btn primary big block" data-action="tag-save">Save</button>
+      <div class="row">
+        <button class="btn ghost" data-action="close">Cancel</button>
+        <span class="spacer"></span>
+        <button class="btn ghost ${it.keep ? "danger" : ""}" data-action="tag-toggle">${it.keep ? "Leave it out" : "Add it back"}</button>
+      </div>
+    </div>`);
+}
+
+function saveTag(toggleKeep = false) {
+  const it = ui.scan?.result?.items[ui.tagEditing];
+  if (!it) return closeModal();
+  it.name = $("#t-name").value.trim() || it.name;
+  it.price = parseMoney($("#t-price").value);
+  it.quantity = Math.max(1, parseInt($("#t-qty").value, 10) || 1);
+  if (toggleKeep) it.keep = !it.keep;
+  closeModal();
+  render();
 }
 
 function foundRow(it, idx) {
@@ -393,7 +508,11 @@ async function runScan() {
 
 function acceptScan() {
   const s = ui.scan;
-  const keep = s.result.items.filter((i) => i.keep && i.name.trim());
+  const keep = s.result.items.filter((i) => i.keep && String(i.name).trim());
+  if (cam.open) {
+    cam.added += keep.length;
+    cam.addedTotal += scanTotals().total;
+  }
   for (const it of keep) {
     state.items.push({
       id: uid(),
@@ -812,6 +931,187 @@ function saveSettings() {
 }
 
 /* =====================================================================
+   Live camera: point, snap, and price tags pop onto your stuff
+   ===================================================================== */
+const cam = { open: false, stream: null, error: "", added: 0, addedTotal: 0 };
+
+async function openCamera() {
+  if (!okToReplaceScan()) return;
+  ui.scan = null;
+  Object.assign(cam, { open: true, error: "", added: 0, addedTotal: 0 });
+  $("#cam").hidden = false;
+  document.body.style.overflow = "hidden";
+  renderCam();
+  await startStream();
+}
+
+async function startStream() {
+  if (cam.stream || !cam.open) return;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    cam.error = "This browser can't show a live camera.";
+    return renderCam();
+  }
+  try {
+    cam.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false,
+    });
+    if (!cam.open) return stopStream(); // closed while asking for permission
+    const v = $("#cam-video");
+    v.srcObject = cam.stream;
+    await v.play().catch(() => {});
+    cam.error = "";
+  } catch (e) {
+    cam.error = e?.name === "NotAllowedError"
+      ? "Camera access is blocked. Allow it in your browser's site settings, or use the buttons below."
+      : "Couldn't open a camera on this device.";
+  }
+  renderCam();
+}
+
+function stopStream() {
+  cam.stream?.getTracks().forEach((t) => t.stop());
+  cam.stream = null;
+  $("#cam-video").srcObject = null;
+}
+
+/** keepScan: leave the current results open in the list view ("Edit as list"). */
+function closeCamera(keepScan = false) {
+  if (!keepScan) {
+    if (!okToReplaceScan()) return false;
+    ui.scan = null;
+  }
+  stopStream();
+  cam.open = false;
+  $("#cam").hidden = true;
+  document.body.style.overflow = "";
+  ui.tab = "items";
+  render();
+  if (!keepScan && cam.added) toast(`Added ${cam.added} item${cam.added === 1 ? "" : "s"} · ${money(cam.addedTotal)} ✅`);
+  return true;
+}
+
+async function captureFrame() {
+  const v = $("#cam-video");
+  if (!v.videoWidth) return toast("Camera isn't ready yet.");
+  const c = document.createElement("canvas");
+  c.width = v.videoWidth;
+  c.height = v.videoHeight;
+  c.getContext("2d").drawImage(v, 0, 0);
+  const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
+  const img = await loadImage(new File([blob], "camera.jpg", { type: "image/jpeg" }));
+  const photo = { img, preview: toJpegDataUrl(img), quality: checkQuality(img) };
+  ui.scan = { photos: [photo], status: "check" };
+  if (photo.quality.problems.length) renderCam(); // ask before paying for a blurry photo
+  else runScan();
+}
+
+/** Size the frozen photo exactly like the live video (fit inside the screen). */
+function stageFit(photo) {
+  const W = window.innerWidth, H = window.innerHeight;
+  const r = photo.img.naturalWidth / photo.img.naturalHeight;
+  let w = W, h = W / r;
+  if (h > H) { h = H; w = H * r; }
+  return `width:${Math.round(w)}px;height:${Math.round(h)}px;`;
+}
+
+function renderCam() {
+  if (!cam.open) return;
+  const s = ui.scan;
+  const stage = $("#cam-stage"), top = $("#cam-top"), bottom = $("#cam-bottom");
+  const closeBtn = `<button class="cam-round" data-action="cam-close" aria-label="Close camera">✕</button>`;
+  const spacer = `<span style="width:44px;flex:none"></span>`;
+  $("#cam-video").style.visibility = s ? "hidden" : "visible";
+
+  // Live viewfinder
+  if (!s) {
+    stage.innerHTML = "";
+    if (cam.error) {
+      top.innerHTML = closeBtn;
+      bottom.innerHTML = `
+        <p class="cam-msg">📷 ${esc(cam.error)}</p>
+        <div class="cam-row">
+          <button class="btn light" data-action="cam-native">📷 Camera app</button>
+          <button class="btn light" data-action="cam-gallery">🖼️ Upload photos</button>
+        </div>`;
+      return;
+    }
+    top.innerHTML = `${closeBtn}
+      <div class="cam-total">${cam.added
+        ? `<div class="v">${money(cam.addedTotal)}</div><div class="l">${cam.added} item${cam.added === 1 ? "" : "s"} added so far</div>`
+        : `<div class="l" style="margin-top:13px">Point at your stuff and tap the big button</div>`}</div>${spacer}`;
+    bottom.innerHTML = `
+      <div class="cam-row">
+        <button class="cam-round" data-action="cam-gallery" aria-label="Upload photos instead">🖼️</button>
+        <button class="shutter" data-action="cam-shoot" aria-label="Take photo and price it"></button>
+        <button class="cam-round" data-action="cam-close" aria-label="Done">✓</button>
+      </div>`;
+    return;
+  }
+
+  const photo = s.photos[0];
+  const plain = `<div class="tagged" style="${stageFit(photo)}"><img src="${photo.preview}" alt=""></div>`;
+
+  if (s.status === "check") {
+    stage.innerHTML = plain;
+    top.innerHTML = `${closeBtn}<div class="cam-total"></div>${spacer}`;
+    bottom.innerHTML = `
+      <p class="cam-msg">⚠️ This looks ${esc(photo.quality.problems.join(" and "))}. Hold still for better prices.</p>
+      <div class="cam-row">
+        <button class="btn light" data-action="cam-retake">↺ Retake</button>
+        <button class="btn primary" data-action="scan-run">Price it anyway</button>
+      </div>`;
+    return;
+  }
+
+  if (s.status === "loading") {
+    stage.innerHTML = `<div class="tagged" style="${stageFit(photo)}"><img src="${photo.preview}" alt=""><div class="scanline"></div></div>`;
+    top.innerHTML = `${closeBtn}<div class="cam-total"><div class="l" style="margin-top:13px">${state.settings.demo ? "🧪 Demo: " : ""}Pricing your stuff…</div></div>${spacer}`;
+    bottom.innerHTML = `<div class="cam-row"><button class="btn light" data-action="cam-retake">Cancel</button></div>`;
+    return;
+  }
+
+  if (s.status === "error") {
+    stage.innerHTML = plain;
+    top.innerHTML = closeBtn;
+    bottom.innerHTML = `
+      <p class="cam-msg">😕 ${esc(s.error)}</p>
+      <div class="cam-row">
+        <button class="btn light" data-action="cam-retake">↺ Retake</button>
+        <button class="btn primary" data-action="scan-run">Try again</button>
+      </div>`;
+    return;
+  }
+
+  // Results: price tags on the photo
+  const t = scanTotals();
+  const rows = s.result.items.filter((i) => i.keep).length;
+  stage.innerHTML = s.result.items.length ? taggedPhotoHtml(0, stageFit(photo)) : plain;
+  top.innerHTML = `${closeBtn}
+    <div class="cam-total">
+      <div class="v">${money(t.total)}</div>
+      <div class="l">${t.count} piece${t.count === 1 ? "" : "s"}${state.settings.demo ? " · 🧪 demo prices" : ""}${t.gems ? ` · ${t.gems} 💎 to check` : ""}</div>
+    </div>${spacer}`;
+  bottom.innerHTML = s.result.items.length
+    ? `<p class="cam-msg">Tap a tag to change it</p>
+       <div class="cam-row">
+         <button class="btn light" data-action="cam-retake">↺ Retake</button>
+         <button class="btn primary big" style="flex:1" data-action="scan-accept" ${rows ? "" : "disabled"}>✓ Add ${rows} · ${money(t.total)}</button>
+       </div>
+       <div style="text-align:center;margin-top:10px"><button class="btn ghost sm" style="color:#fff" data-action="cam-list">Edit as a list</button></div>`
+    : `<p class="cam-msg">No items found. Try getting closer.</p>
+       <div class="cam-row"><button class="btn light" data-action="cam-retake">↺ Retake</button></div>`;
+  declutterTags(stage);
+}
+
+window.addEventListener("resize", () => { if (cam.open) renderCam(); });
+document.addEventListener("visibilitychange", () => {
+  if (!cam.open) return;
+  if (document.hidden) stopStream();
+  else startStream();
+});
+
+/* =====================================================================
    Events
    ===================================================================== */
 /**
@@ -865,6 +1165,16 @@ document.addEventListener("click", (e) => {
       if (ui.scan?.status === "check") pickPhotos("camera", "add");
       else if (okToReplaceScan()) pickPhotos("camera", "scan");
       break;
+    case "live-camera": openCamera(); break;
+    case "cam-shoot": captureFrame(); break;
+    case "cam-retake": ui.scan = null; renderCam(); break;
+    case "cam-close": closeCamera(); break;
+    case "cam-list": closeCamera(true); break;
+    case "cam-gallery": if (closeCamera()) pickPhotos("gallery", "scan"); break;
+    case "cam-native": if (closeCamera()) pickPhotos("camera", "scan"); break;
+    case "tag": openTagEditor(Number(el.dataset.tag)); break;
+    case "tag-save": saveTag(); break;
+    case "tag-toggle": saveTag(true); break;
     case "upload": if (okToReplaceScan()) pickPhotos("gallery", "scan"); break;
     case "upload-more": pickPhotos("gallery", "add"); break;
     case "photo-remove":
@@ -993,7 +1303,10 @@ document.addEventListener("input", (e) => {
 
 // Enter in the add/edit form saves it.
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !$("#modal").hidden && e.target.matches("#modal-card input")) saveItemForm();
+  if (e.key === "Enter" && !$("#modal").hidden && e.target.matches("#modal-card input")) {
+    if ($("#t-name")) saveTag();
+    else if ($("#f-name")) saveItemForm();
+  }
   if (e.key === "Escape" && !$("#modal").hidden) closeModal();
 });
 

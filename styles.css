@@ -171,6 +171,54 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .stat.hero .v { font-size: 40px; }
 .txn { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 
+/* ---------- Price tags drawn on a photo ---------- */
+.tagged { position: relative; width: 100%; margin: 0 auto; border-radius: var(--radius); overflow: visible; background: #222; }
+.tagged > img { width: 100%; height: 100%; display: block; border-radius: inherit; object-fit: fill; }
+.ptag {
+  position: absolute; z-index: 1; transform: translate(-50%, -100%);
+  display: inline-flex; align-items: center; gap: 3px;
+  background: var(--green); color: #fff; font-weight: 800; font-size: 14px; line-height: 1;
+  padding: 6px 9px; border-radius: 999px; border: 2px solid #fff; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+  animation: tag-pop 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.ptag::after {
+  content: ""; position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%);
+  border: 6px solid transparent; border-top-color: #fff; border-bottom: 0;
+}
+.ptag .q { font-size: 11px; font-weight: 600; opacity: 0.9; }
+.ptag.low { background: #d97706; }
+.ptag.gem { background: var(--gem); }
+.ptag.off { background: #555; opacity: 0.55; text-decoration: line-through; }
+@keyframes tag-pop { from { transform: translate(-50%, -100%) scale(0); } to { transform: translate(-50%, -100%) scale(1); } }
+.tag-hint { font-size: 13px; color: var(--muted); text-align: center; margin-top: 6px; }
+
+/* ---------- Live camera ---------- */
+.cam { position: fixed; inset: 0; z-index: 15; background: #000; color: #fff; overflow: hidden; }
+.cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cam-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.cam-stage .tagged { border-radius: 0; background: transparent; }
+.cam-top {
+  position: absolute; left: 0; right: 0; top: 0; padding: calc(12px + env(safe-area-inset-top)) 14px 28px;
+  background: linear-gradient(rgba(0,0,0,0.7), transparent); display: flex; align-items: flex-start; gap: 10px;
+}
+.cam-bottom {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 16px calc(18px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgba(0,0,0,0.75));
+}
+.cam-round { width: 44px; height: 44px; border-radius: 999px; border: 0; background: rgba(0,0,0,0.5); color: #fff; font-size: 20px; cursor: pointer; flex: none; }
+.cam-total { flex: 1; text-align: center; }
+.cam-total .v { font-size: 34px; font-weight: 900; line-height: 1.05; text-shadow: 0 2px 8px rgba(0,0,0,0.6); }
+.cam-total .l { font-size: 13px; opacity: 0.9; }
+.cam-row { display: flex; align-items: center; justify-content: space-around; gap: 12px; }
+.shutter { width: 76px; height: 76px; border-radius: 999px; border: 5px solid #fff; background: rgba(255,255,255,0.25); cursor: pointer; }
+.shutter:active { background: #fff; }
+.cam .btn { border: 0; }
+.cam .btn.light { background: rgba(255,255,255,0.92); color: var(--ink); }
+.cam-msg { text-align: center; margin: 0 0 12px; font-weight: 600; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+.scanline { position: absolute; left: 0; right: 0; height: 3px; background: #7dffb3; box-shadow: 0 0 18px 6px rgba(125,255,179,0.6); animation: scan 1.6s ease-in-out infinite alternate; }
+@keyframes scan { from { top: 4%; } to { top: 96%; } }
+
 /* ---------- Modal & toast ---------- */
 .modal { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,0.45); display: flex; align-items: flex-end; justify-content: center; }
 .modal-card { background: var(--bg); width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
