@@ -29,6 +29,7 @@ For real pricing, paste a Claude API key in Settings (from platform.claude.com).
 - `ai.js`: photo → pricing server (or your own key) → list of items with prices
 - `pricing.js`: the AI prompt and answer format, shared with the server
 - `config.js`: the pricing server's address
+- `privacy.html`: the privacy policy (its web address goes in Play Console)
 - `billing.js`: buying the Sale pass (25 more scans) with Google Play Billing
 - `server/`: the pricing server (Cloudflare Worker)
 - `image.js`: resizing, thumbnails, blur/darkness check (on-device)

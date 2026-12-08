@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1f7a4d">
+  <title>Privacy Policy · Yard Sale Helper</title>
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <style>
+    :root { --green: #1f7a4d; --ink: #1c2420; --muted: #5d6b63; --line: #e2e6e3; --soft: #eef6f1; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #fbfaf7; }
+    header { background: var(--green); color: #fff; padding: 14px 20px; display: flex; align-items: center; gap: 10px; font-weight: 700; }
+    header a { color: #fff; text-decoration: none; display: flex; align-items: center; gap: 10px; }
+    main { max-width: 720px; margin: 0 auto; padding: 24px 20px 60px; }
+    h1 { font-size: 28px; line-height: 1.2; margin: 0 0 4px; }
+    h2 { font-size: 19px; margin: 32px 0 8px; }
+    .muted { color: var(--muted); }
+    .summary { background: var(--soft); border-radius: 14px; padding: 14px 18px; margin: 20px 0; }
+    .summary ul { margin: 6px 0 0; padding-left: 20px; }
+    table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 15px; }
+    th, td { text-align: left; vertical-align: top; padding: 9px 8px; border-bottom: 1px solid var(--line); }
+    th { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    a { color: var(--green); }
+    @media (max-width: 560px) { table, tbody, tr, td { display: block; } thead { display: none; } td { border: 0; padding: 2px 0; } tr { border-bottom: 1px solid var(--line); padding: 10px 0; } td:first-child { font-weight: 700; } }
+  </style>
+</head>
+<body>
+  <header><a href="./"><img src="icons/icon-192.png" alt="" width="28" height="28">Yard Sale Helper</a></header>
+  <main>
+    <h1>Privacy Policy</h1>
+    <p class="muted">Effective December 8, 2026</p>
+
+    <p>Yard Sale Helper ("the app") helps you price, label and sell things at a yard sale.
+      This page explains what information the app uses, where it goes, and the choices you have.</p>
+
+    <div class="summary">
+      <b>The short version</b>
+      <ul>
+        <li>No accounts, no ads, no tracking, and we never sell your information.</li>
+        <li>Your items, prices and sales stay on your phone.</li>
+        <li>When you ask the app to price a photo, the photo is sent to our server and to our AI
+          provider to work out prices. We don't keep your photos.</li>
+        <li>Payments are handled by Google Play. We never see your card details.</li>
+      </ul>
+    </div>
+
+    <h2>1. Information that stays on your phone</h2>
+    <p>Your sale name, items, prices, small item pictures, sales and settings are saved only in the
+      app's storage on your phone. We can't see them. You can delete all of it at any time in
+      <b>Settings → Erase everything</b>, or by uninstalling the app.</p>
+    <p>The app uses your camera only while the camera screen is open, to take photos you choose to
+      price. If you export a spreadsheet, the file is saved on your phone, and you decide where it goes.</p>
+
+    <h2>2. Information sent when you price a photo</h2>
+    <table>
+      <thead><tr><th>What</th><th>Why</th><th>How long we keep it</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>The photo you chose to price</td>
+          <td>To recognise the items and suggest prices. Before it leaves your phone, the photo is
+            made smaller and redrawn, which removes hidden details such as location (GPS) data.</td>
+          <td>Not stored by us. It is passed to our AI provider and then discarded.</td>
+        </tr>
+        <tr>
+          <td>A random phone ID</td>
+          <td>A random code the app makes up the first time it runs. It is not linked to your name,
+            phone number, Google account or advertising ID. We use it to count your free scans and the
+            scans you have bought.</td>
+          <td>Kept with your scan count for as long as the service runs, or until you ask us to delete it.</td>
+        </tr>
+        <tr>
+          <td>Your internet (IP) address</td>
+          <td>To stop abuse, we limit how many scans one internet connection can make each day. We
+            don't store the address itself, only a scrambled code made from it, which changes every day.</td>
+          <td>The scrambled code and a daily count only.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>Photos are priced by <b>Claude</b>, an AI made by <b>Anthropic</b>. Anthropic processes the photo
+      to send back the list of items and prices, under its commercial terms and
+      <a href="https://www.anthropic.com/legal/privacy" rel="noopener">privacy policy</a>.
+      Please don't take photos of people, documents or anything private when pricing items.</p>
+    <p>Our server runs on <b>Cloudflare</b>, which handles the connection between the app and our
+      server (<a href="https://www.cloudflare.com/privacypolicy/" rel="noopener">Cloudflare's privacy policy</a>).
+      The app's web pages are hosted on <b>GitHub Pages</b>
+      (<a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub's privacy statement</a>).
+      Like any web host, they may briefly keep technical logs such as IP addresses to run and protect their services.</p>
+
+    <h2>3. Buying scans</h2>
+    <p>The Sale pass is sold through <b>Google Play</b>. Google handles the payment and your payment
+      details under the <a href="https://policies.google.com/privacy" rel="noopener">Google Privacy Policy</a>.
+      We never see your name, email or card details.</p>
+    <p>After a purchase, the app sends us the purchase code from Google Play together with your random
+      phone ID. We check it with Google, add the scans, and keep a record of the purchase (purchase code,
+      Google order number, product, date and phone ID) so the same purchase can't be counted twice and for
+      our sales records.</p>
+    <p>Bought scans belong to your phone ID. If you clear the app's data or reinstall the app, the app
+      makes a new phone ID, and unused scans can't be moved over automatically.</p>
+
+    <h2>4. Links to other websites</h2>
+    <p>The price-check links (eBay, Facebook Marketplace and Google Shopping) open those websites with
+      the item's name as the search. Those sites have their own privacy policies. We don't receive
+      anything back from them.</p>
+
+    <h2>5. Developer key option</h2>
+    <p>Settings has an option for the developer to test with their own Claude API key. If a key is
+      entered there, it is stored only on that phone and photos go straight from the phone to Anthropic,
+      not through our server. Demo mode sends nothing anywhere.</p>
+
+    <h2>6. What we don't do</h2>
+    <ul>
+      <li>We don't show ads or use analytics or tracking tools.</li>
+      <li>We don't sell, rent or share your information for marketing.</li>
+      <li>We don't ask for your name, email, contacts or location.</li>
+      <li>We don't use your photos to train AI, and we don't keep them.</li>
+    </ul>
+
+    <h2>7. Children</h2>
+    <p>The app is meant for adults running a yard sale and isn't directed at children under 13. We don't
+      knowingly collect information from children.</p>
+
+    <h2>8. Your choices and deleting your data</h2>
+    <ul>
+      <li><b>On your phone:</b> Settings → <b>Erase everything</b> deletes your items, sales and settings.</li>
+      <li><b>On our server:</b> we only hold your random phone ID, your scan count and any purchase records.
+        To have this deleted, contact us (below) with the phone ID shown in Settings → Your data. Purchase
+        records may be kept where the law requires us to keep sales records.</li>
+      <li>You can stop sending any information to us by not using AI pricing. You can still add items by hand.</li>
+    </ul>
+
+    <h2>9. Security</h2>
+    <p>Information sent between the app and our server is encrypted (HTTPS). Only the developer can
+      reach the server's records.</p>
+
+    <h2>10. Changes to this policy</h2>
+    <p>If we change this policy, we'll update this page and the date at the top. Big changes will also
+      be mentioned in the app.</p>
+
+    <h2>11. Contact</h2>
+    <p>Questions or deletion requests: open an issue at
+      <a href="https://github.com/circledrawings/yard-sale-helper/issues" rel="noopener">github.com/circledrawings/yard-sale-helper/issues</a>.</p>
+  </main>
+</body>
+</html>

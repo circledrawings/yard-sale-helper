@@ -1137,7 +1137,9 @@ function renderSettings() {
     <div class="actions">
       <button class="btn" data-action="export">⬇️ Export spreadsheet</button>
       <button class="btn danger" data-action="wipe">🗑️ Erase everything</button>
-    </div>`;
+    </div>
+    <p class="small muted" style="margin-top:14px"><a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>
+      · Phone ID: ${esc(deviceId().slice(0, 8))}</p>`;
 }
 
 function saveSettings() {
