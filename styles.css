@@ -175,22 +175,27 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .tagged { position: relative; width: 100%; margin: 0 auto; border-radius: var(--radius); overflow: visible; background: #222; }
 .tagged > img { width: 100%; height: 100%; display: block; border-radius: inherit; object-fit: fill; }
 .ptag {
-  position: absolute; z-index: 1; transform: translate(-50%, -100%);
+  position: absolute; z-index: 1; left: 0; top: 0; transform-origin: center;
   display: inline-flex; align-items: center; gap: 3px;
   background: var(--green); color: #fff; font-weight: 800; font-size: 14px; line-height: 1;
   padding: 6px 9px; border-radius: 999px; border: 2px solid #fff; white-space: nowrap; cursor: pointer;
   box-shadow: 0 3px 10px rgba(0,0,0,0.4);
   animation: tag-pop 0.4s cubic-bezier(0.2, 1.6, 0.4, 1) both;
 }
-.ptag::after {
-  content: ""; position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%);
-  border: 6px solid transparent; border-top-color: #fff; border-bottom: 0;
-}
+.leaders { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; filter: drop-shadow(0 0 1.5px rgba(0,0,0,0.85)); animation: fade-in 0.4s both; }
+.leaders .lead { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.leaders .lead.off { stroke-dasharray: 4 4; opacity: 0.6; }
+.leaders .dot { fill: var(--green); stroke: #fff; stroke-width: 2.5; }
+.leaders .dot.low { fill: #d97706; }
+.leaders .dot.gem { fill: var(--gem); }
+.leaders .dot.off { fill: #555; opacity: 0.6; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 .ptag .q { font-size: 11px; font-weight: 600; opacity: 0.9; }
+#view .ptag { font-size: 12px; padding: 4px 7px; } /* smaller photos in the list: smaller labels */
 .ptag.low { background: #d97706; }
 .ptag.gem { background: var(--gem); }
 .ptag.off { background: #555; opacity: 0.55; text-decoration: line-through; }
-@keyframes tag-pop { from { transform: translate(-50%, -100%) scale(0); } to { transform: translate(-50%, -100%) scale(1); } }
+@keyframes tag-pop { from { scale: 0; } to { scale: 1; } }
 .tag-hint { font-size: 13px; color: var(--muted); text-align: center; margin-top: 6px; }
 
 /* ---------- Live camera ---------- */
@@ -218,6 +223,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .cam-msg { text-align: center; margin: 0 0 12px; font-weight: 600; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
 .scanline { position: absolute; left: 0; right: 0; height: 3px; background: #7dffb3; box-shadow: 0 0 18px 6px rgba(125,255,179,0.6); animation: scan 1.6s ease-in-out infinite alternate; }
 @keyframes scan { from { top: 4%; } to { top: 96%; } }
+/* Live tags: the photo is hidden and the labels follow the stuff on the live camera */
+.cam.live .cam-stage .tagged > img { opacity: 0; }
+.cam .ptag, .cam .leaders { transition: opacity 0.2s; }
+.cam.shaky .ptag, .cam.shaky .leaders { opacity: 0.35; }
+.cam-hint {
+  position: absolute; left: 50%; top: calc(110px + env(safe-area-inset-top)); transform: translateX(-50%);
+  background: rgba(0,0,0,0.65); padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap;
+}
 
 /* ---------- Modal & toast ---------- */
 .modal { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,0.45); display: flex; align-items: flex-end; justify-content: center; }

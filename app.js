@@ -1,5 +1,6 @@
 import { loadImage, toJpegDataUrl, makeThumb, checkQuality } from "./image.js";
 import { priceItemsInPhoto, demoPriceItems, DEFAULT_MODEL, roundPrice } from "./ai.js";
+import { SceneTracker } from "./tracker.js";
 
 /* =====================================================================
    Saved data (kept on this device in localStorage)
@@ -317,7 +318,7 @@ function tagPoint(box) {
   };
 }
 
-/** One photo with a price tag on each item found in it. */
+/** One photo with a price label on each item found in it, joined to the item by a line. */
 function taggedPhotoHtml(photoIdx, style = "") {
   const s = ui.scan;
   const p = s.photos[photoIdx];
@@ -328,55 +329,131 @@ function taggedPhotoHtml(photoIdx, style = "") {
   return `
     <div class="tagged" style="aspect-ratio:${ratio};${style}">
       <img src="${p.preview}" alt="Your photo with price tags">
+      <svg class="leaders" aria-hidden="true"></svg>
       ${tags.map(({ it, idx }, n) => {
         const pt = tagPoint(it.box);
         const cls = !it.keep ? "off" : it.maybeValuable ? "gem" : it.confidence === "low" ? "low" : "";
         const icon = it.maybeValuable ? "💎" : it.confidence === "low" ? "⚠️" : "";
         const qty = Math.max(1, parseInt(it.quantity, 10) || 1);
         return `<button class="ptag ${cls}" data-action="tag" data-tag="${idx}" title="${esc(it.name)}"
-          style="left:${(pt.x * 100).toFixed(2)}%;top:${(pt.y * 100).toFixed(2)}%;animation-delay:${n * 70}ms"
+          data-ax="${pt.x.toFixed(4)}" data-ay="${pt.y.toFixed(4)}" style="animation-delay:${n * 70}ms"
           >${icon}${money(parseMoney(it.price))}${qty > 1 ? `<span class="q">×${qty}</span>` : ""}</button>`;
       }).join("")}
     </div>`;
 }
 
-/** Move tags a little (up, down or sideways, nearest free spot first) so they don't cover each other. */
+/**
+ * Decide where each price label goes: a little above and to the side of its item (like a
+ * callout), at the nearest spot that doesn't cover another label or another item's dot.
+ * Stores the label's offset from its dot, then draws everything with layoutTags().
+ */
 function declutterTags(root) {
   root.querySelectorAll(".tagged").forEach((box) => {
     const W = box.clientWidth, H = box.clientHeight;
     if (!W || !H) return;
+    const svg = box.querySelector("svg.leaders");
+    const ns = "http://www.w3.org/2000/svg";
+    svg.innerHTML = "";
     const tags = [...box.querySelectorAll(".ptag")].map((el) => {
-      el.style.marginTop = el.style.marginLeft = "0px";
-      return { el, x: (parseFloat(el.style.left) / 100) * W, y: (parseFloat(el.style.top) / 100) * H, w: el.offsetWidth, h: el.offsetHeight + 7 };
+      const line = document.createElementNS(ns, "polyline");
+      const dot = document.createElementNS(ns, "circle");
+      const kind = ["gem", "low", "off"].find((c) => el.classList.contains(c)) || "ok";
+      line.setAttribute("class", `lead ${kind}`);
+      dot.setAttribute("class", `dot ${kind}`);
+      dot.setAttribute("r", "5");
+      svg.append(line, dot);
+      el._lead = { line, dot };
+      const ax = Number(el.dataset.ax), ay = Number(el.dataset.ay);
+      return { el, ax, ay, x: ax * W, y: ay * H, w: el.offsetWidth, h: el.offsetHeight };
     });
-    // Spots to try, nearest first. Sideways moves count a bit more than vertical ones.
-    const moves = [];
-    for (let dy = -90; dy <= 90; dy += 6) {
-      for (const k of [0, -1, 1, -2, 2]) moves.push({ dy, k, cost: Math.abs(dy) + Math.abs(k) * 28 });
+    // Where labels may go: inside the photo, or in the camera, anywhere between the top and bottom bars.
+    let area = { l: 2, t: 2, r: W - 2, b: H - 2 };
+    if (box.closest("#cam-stage")) {
+      const rc = box.getBoundingClientRect();
+      area = {
+        l: 4 - rc.left, r: window.innerWidth - 4 - rc.left,
+        t: $("#cam-top").offsetHeight - 10 - rc.top, b: window.innerHeight - $("#cam-bottom").offsetHeight + 10 - rc.top,
+      };
     }
-    moves.sort((a, b) => a.cost - b.cost);
-    // Place the most important tags first (💎 items, then pricier things) so small ones move out of their way.
+    const hit = (a, p, gap) => a.l < p.r + gap && a.r > p.l - gap && a.t < p.b + gap && a.b > p.t - gap;
+    // Every item's dot is taken, so a label never hides an item.
+    const dots = tags.map((t) => (t.mine = { l: t.x - 7, r: t.x + 7, t: t.y - 7, b: t.y + 7 }));
+    const labels = [], lines = [];
+    // Most important first (💎, then pricier things) so they get the best spots.
     const rank = (t) => (t.el.classList.contains("gem") ? 1e6 : 0) + parseMoney(t.el.textContent.split("×")[0]);
     tags.sort((a, b) => rank(b) - rank(a) || a.y - b.y);
-    const placed = [];
-    const gap = 3;
     for (const t of tags) {
-      let best = null;
-      for (const m of moves) {
-        const dx = m.k * (t.w * 0.55 + gap);
-        const l = t.x - t.w / 2 + dx, r = l + t.w, top = t.y - t.h + m.dy, bottom = t.y + m.dy;
-        if (l < -t.w * 0.25 || r > W + t.w * 0.25 || top < -t.h || bottom > H + t.h) continue;
-        if (!placed.some((p) => l < p.r + gap && r > p.l - gap && top < p.b + gap && bottom > p.t - gap)) {
-          best = { dx, dy: m.dy, l, r, t: top, b: bottom };
-          break;
+      // Candidate spots for the label's centre, relative to the dot. Up and to the right is the favourite.
+      const side = t.w / 2 + 10;
+      const moves = [];
+      for (let up = 34; up <= 170; up += 8) {
+        for (const [dx, c] of [[side, 0], [-side, 14], [side + 28, 20], [-side - 28, 30], [0, 26]]) {
+          moves.push({ dx, dy: -up, cost: up + c });
+          moves.push({ dx, dy: up, cost: up + c + 70 }); // below the item, only if above is crowded
         }
       }
-      if (!best) best = { dx: 0, dy: 0, l: t.x - t.w / 2, r: t.x + t.w / 2, t: t.y - t.h, b: t.y };
-      placed.push(best);
-      t.el.style.marginTop = `${best.dy}px`;
-      t.el.style.marginLeft = `${best.dx}px`;
+      moves.sort((a, b) => a.cost - b.cost);
+      let best = null;
+      for (const m of moves) {
+        const cx = t.x + m.dx, cy = t.y + m.dy;
+        const box1 = { l: cx - t.w / 2, r: cx + t.w / 2, t: cy - t.h / 2, b: cy + t.h / 2 };
+        if (box1.l < area.l || box1.r > area.r || box1.t < area.t || box1.b > area.b) continue;
+        // The line to it: up/down from the dot, then across to the label.
+        const vy = cy + (Math.sign(m.dy) || -1) * -Math.min(14, Math.abs(m.dy) / 2);
+        const segs = [{ l: t.x - 1, r: t.x + 1, t: Math.min(t.y, vy) + 6, b: Math.max(t.y, vy) }];
+        if (Math.abs(m.dx) >= t.w / 2) {
+          const edge = cx - Math.sign(m.dx) * (t.w / 2);
+          segs.push({ l: Math.min(t.x, edge), r: Math.max(t.x, edge), t: Math.min(vy, cy), b: Math.max(vy, cy) });
+        }
+        let bad = 0;
+        for (const p of labels) if (hit(box1, p, 4)) bad += 3;
+        for (const p of dots) if (p !== t.mine && hit(box1, p, 2)) bad += 3;
+        for (const p of lines) if (hit(box1, p, 2)) bad += 1;
+        for (const sgm of segs) for (const p of labels) if (hit(sgm, p, 1)) bad += 1;
+        const score = bad * 1000 + m.cost;
+        if (!best || score < best.score) best = { dx: m.dx, dy: m.dy, box1, segs, score };
+        if (!bad) break;
+      }
+      if (!best) best = { dx: 0, dy: -40, box1: { l: t.x - t.w / 2, r: t.x + t.w / 2, t: t.y - 40 - t.h / 2, b: t.y - 40 + t.h / 2 }, segs: [] };
+      labels.push(best.box1);
+      lines.push(...best.segs);
+      t.el._off = { dx: best.dx, dy: best.dy };
     }
+    layoutTags(box);
   });
+}
+
+/**
+ * Put each label, line and dot on screen. `map` turns a point of the photo (0..1) into where
+ * it is now (0..1); on the live camera it follows the camera's movement.
+ */
+function layoutTags(box, map = null) {
+  const W = box.clientWidth, H = box.clientHeight;
+  for (const el of box.querySelectorAll(".ptag")) {
+    const o = el._off, lead = el._lead;
+    if (!o || !lead) continue;
+    const ax = Number(el.dataset.ax), ay = Number(el.dataset.ay);
+    const p = map ? map(ax, ay) : { x: ax, y: ay };
+    const x = p.x * W, y = p.y * H;
+    const show = !map || (p.x > -0.02 && p.x < 1.02 && p.y > -0.02 && p.y < 1.02);
+    el.style.visibility = lead.line.style.visibility = lead.dot.style.visibility = show ? "" : "hidden";
+    if (!show) continue;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const cx = x + o.dx, cy = y + o.dy;
+    el.style.translate = `${(cx - w / 2).toFixed(1)}px ${(cy - h / 2).toFixed(1)}px`;
+    // The line: straight up (or down) from the item, then a short bend over to the label.
+    const dir = Math.sign(o.dy) || -1;
+    let pts;
+    if (Math.abs(o.dx) < w / 2) pts = [[x, y], [x, cy - (dir * h) / 2]];
+    else {
+      const edge = cx - Math.sign(o.dx) * (w / 2);
+      const bend = cy - dir * Math.min(14, Math.abs(o.dy) / 2);
+      pts = [[x, y], [x, bend], [edge, cy]];
+    }
+    lead.line.setAttribute("points", pts.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(" "));
+    lead.dot.setAttribute("cx", x.toFixed(1));
+    lead.dot.setAttribute("cy", y.toFixed(1));
+  }
 }
 
 /** Tap a tag: change the name, price or how many, or leave it out. */
@@ -933,7 +1010,12 @@ function saveSettings() {
 /* =====================================================================
    Live camera: point, snap, and price tags pop onto your stuff
    ===================================================================== */
-const cam = { open: false, stream: null, error: "", added: 0, addedTotal: 0 };
+const cam = {
+  open: false, stream: null, error: "", added: 0, addedTotal: 0,
+  tracker: new SceneTracker(), // follows the camera so tags stay on the stuff
+  live: true,                  // true = tags ride on the live camera, false = frozen photo
+  raf: 0, lastT: 0, capturing: false,
+};
 
 async function openCamera() {
   if (!okToReplaceScan()) return;
@@ -942,6 +1024,8 @@ async function openCamera() {
   $("#cam").hidden = false;
   document.body.style.overflow = "hidden";
   renderCam();
+  cancelAnimationFrame(cam.raf);
+  cam.raf = requestAnimationFrame(camLoop);
   await startStream();
 }
 
@@ -982,6 +1066,8 @@ function closeCamera(keepScan = false) {
     ui.scan = null;
   }
   stopStream();
+  cancelAnimationFrame(cam.raf);
+  cam.tracker.reset();
   cam.open = false;
   $("#cam").hidden = true;
   document.body.style.overflow = "";
@@ -993,16 +1079,26 @@ function closeCamera(keepScan = false) {
 
 async function captureFrame() {
   const v = $("#cam-video");
+  if (cam.capturing) return;
   if (!v.videoWidth) return toast("Camera isn't ready yet.");
-  const c = document.createElement("canvas");
-  c.width = v.videoWidth;
-  c.height = v.videoHeight;
-  c.getContext("2d").drawImage(v, 0, 0);
-  const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
-  const img = await loadImage(new File([blob], "camera.jpg", { type: "image/jpeg" }));
-  const photo = { img, preview: toJpegDataUrl(img), quality: checkQuality(img) };
-  ui.scan = { photos: [photo], status: "check" };
-  if (photo.quality.problems.length) renderCam(); // ask before paying for a blurry photo
+  cam.capturing = true;
+  try {
+    const c = document.createElement("canvas");
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    c.getContext("2d").drawImage(v, 0, 0);
+    cam.tracker.start(v); // remember this exact view so the tags can follow it later
+    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
+    const img = await loadImage(new File([blob], "camera.jpg", { type: "image/jpeg" }));
+    const photo = { img, preview: toJpegDataUrl(img), quality: checkQuality(img) };
+    ui.scan = { photos: [photo], status: "check" };
+  } catch {
+    cam.tracker.reset();
+    return toast("Couldn't take the photo. Try again.");
+  } finally {
+    cam.capturing = false;
+  }
+  if (ui.scan.photos[0].quality.problems.length) renderCam(); // ask before paying for a blurry photo
   else runScan();
 }
 
@@ -1017,11 +1113,19 @@ function stageFit(photo) {
 
 function renderCam() {
   if (!cam.open) return;
+  drawCam();
+  placeLive();
+}
+
+function drawCam() {
   const s = ui.scan;
   const stage = $("#cam-stage"), top = $("#cam-top"), bottom = $("#cam-bottom");
   const closeBtn = `<button class="cam-round" data-action="cam-close" aria-label="Close camera">✕</button>`;
   const spacer = `<span style="width:44px;flex:none"></span>`;
-  $("#cam-video").style.visibility = s ? "hidden" : "visible";
+  const liveBtn = cam.stream && cam.tracker.active
+    ? `<button class="cam-round" data-action="cam-live" aria-label="${cam.live ? "Freeze the picture" : "Go back to live camera"}"
+         title="${cam.live ? "Freeze the picture" : "Live camera"}">${cam.live ? "📌" : "🎥"}</button>`
+    : spacer;
 
   // Live viewfinder
   if (!s) {
@@ -1066,7 +1170,7 @@ function renderCam() {
 
   if (s.status === "loading") {
     stage.innerHTML = `<div class="tagged" style="${stageFit(photo)}"><img src="${photo.preview}" alt=""><div class="scanline"></div></div>`;
-    top.innerHTML = `${closeBtn}<div class="cam-total"><div class="l" style="margin-top:13px">${state.settings.demo ? "🧪 Demo: " : ""}Pricing your stuff…</div></div>${spacer}`;
+    top.innerHTML = `${closeBtn}<div class="cam-total"><div class="l" style="margin-top:13px">${state.settings.demo ? "🧪 Demo: " : ""}Pricing your stuff…</div></div>${liveBtn}`;
     bottom.innerHTML = `<div class="cam-row"><button class="btn light" data-action="cam-retake">Cancel</button></div>`;
     return;
   }
@@ -1091,9 +1195,9 @@ function renderCam() {
     <div class="cam-total">
       <div class="v">${money(t.total)}</div>
       <div class="l">${t.count} piece${t.count === 1 ? "" : "s"}${state.settings.demo ? " · 🧪 demo prices" : ""}${t.gems ? ` · ${t.gems} 💎 to check` : ""}</div>
-    </div>${spacer}`;
+    </div>${liveBtn}`;
   bottom.innerHTML = s.result.items.length
-    ? `<p class="cam-msg">Tap a tag to change it</p>
+    ? `<p class="cam-msg">${cam.live && liveBtn !== spacer ? "Move around, the tags stay on your stuff. Tap one to change it." : "Tap a tag to change it"}</p>
        <div class="cam-row">
          <button class="btn light" data-action="cam-retake">↺ Retake</button>
          <button class="btn primary big" style="flex:1" data-action="scan-accept" ${rows ? "" : "disabled"}>✓ Add ${rows} · ${money(t.total)}</button>
@@ -1102,6 +1206,47 @@ function renderCam() {
     : `<p class="cam-msg">No items found. Try getting closer.</p>
        <div class="cam-row"><button class="btn light" data-action="cam-retake">↺ Retake</button></div>`;
   declutterTags(stage);
+}
+
+/**
+ * Runs about 25 times a second while the camera is open: works out how the camera moved since
+ * the photo, then slides and zooms the layer of tags to match. If it loses track (covered lens,
+ * pointed somewhere else) it shows the photo instead until you point back at your stuff.
+ */
+function camLoop(now) {
+  if (!cam.open) return;
+  cam.raf = requestAnimationFrame(camLoop);
+  if (now - cam.lastT < 40) return;
+  cam.lastT = now;
+  const tr = cam.tracker, v = $("#cam-video");
+  if (!ui.scan) { if (tr.active && !cam.capturing) tr.reset(); }
+  else if (cam.stream && tr.active && v.readyState >= 2) tr.update(v);
+  placeLive();
+}
+
+function placeLive() {
+  const s = ui.scan, tr = cam.tracker;
+  const following = !!(s && cam.stream && tr.active && (s.status === "loading" || s.status === "review"));
+  const lostLong = tr.lost && tr.lostFrames > 25; // about a second
+  const live = following && cam.live && !lostLong;
+  $("#cam-video").style.visibility = !s || live ? "visible" : "hidden";
+  const root = $("#cam");
+  root.classList.toggle("live", live);
+  root.classList.toggle("shaky", live && tr.lost);
+  const hint = $("#cam-hint");
+  const msg = live && tr.lost ? "Hold steady…"
+    : following && cam.live && lostLong ? "Lost track · point back at your stuff, or tap 📌" : "";
+  if (hint.textContent !== msg) hint.textContent = msg;
+  hint.hidden = !msg;
+  const box = $("#cam-stage .tagged");
+  if (!box) return;
+  if (live) {
+    layoutTags(box, (x, y) => tr.map(x, y));
+    box._wasLive = true;
+  } else if (box._wasLive) {
+    layoutTags(box); // back to the frozen photo: tags where they were in the photo
+    box._wasLive = false;
+  }
 }
 
 window.addEventListener("resize", () => { if (cam.open) renderCam(); });
@@ -1167,7 +1312,8 @@ document.addEventListener("click", (e) => {
       break;
     case "live-camera": openCamera(); break;
     case "cam-shoot": captureFrame(); break;
-    case "cam-retake": ui.scan = null; renderCam(); break;
+    case "cam-retake": ui.scan = null; cam.tracker.reset(); renderCam(); break;
+    case "cam-live": cam.live = !cam.live; renderCam(); break;
     case "cam-close": closeCamera(); break;
     case "cam-list": closeCamera(true); break;
     case "cam-gallery": if (closeCamera()) pickPhotos("gallery", "scan"); break;

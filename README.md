@@ -2,9 +2,10 @@
 
 A phone-friendly web app for people holding a yard sale:
 
-1. **Items**: open the live camera, point at your stuff and tap the shutter. Price tags pop
-   onto each item with the total at the top; tap a tag to change it, then add them all and
-   keep shooting. Or upload up to 12 photos from your gallery at once.
+1. **Items**: open the live camera, point at your stuff and tap the shutter. A dot lands on
+   each item with a line out to its price, and the total shows at the top. Move the phone
+   around and the prices stay on your stuff (📌 freezes the picture). Tap a price to change
+   it, then add them all and keep shooting. Or upload up to 12 photos from your gallery at once.
    Blurry/dark photos are flagged, unsure guesses get ⚠️, possibly valuable things get 💎.
    Add or fix anything by hand. Print price stickers (Avery 5160 size) or a price list.
 2. **Sell**: tap items to ring them up, enter a haggled price, and pick cash or card/app.
@@ -26,6 +27,7 @@ For real pricing, paste a Claude API key in Settings (from platform.claude.com).
 - `app.js`: all screens and logic (data saved in the browser's localStorage)
 - `ai.js`: photo → Claude (`claude-opus-5-5`) → list of items with prices
 - `image.js`: resizing, thumbnails, blur/darkness check (on-device)
+- `tracker.js`: follows the camera's pan and zoom on-device so price tags stay on the items
 - `sw.js`, `manifest.webmanifest`: makes it installable and work offline
 
 ## Before publishing to the Play Store
