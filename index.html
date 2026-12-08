@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f7a4d">
+  <title>Yard Sale Helper</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon-192.png" alt="" width="28" height="28">
+      <span id="sale-name" class="sale-name">My Yard Sale</span>
+    </div>
+    <div id="top-stat" class="top-stat"></div>
+  </header>
+
+  <main id="view"></main>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="items" class="active"><span>🏷️</span>Items</button>
+    <button data-tab="sale"><span>💵</span>Sell</button>
+    <button data-tab="summary"><span>📊</span>Results</button>
+    <button data-tab="settings"><span>⚙️</span>Settings</button>
+  </nav>
+
+  <!-- Hidden camera / photo picker -->
+  <input id="photo-input" type="file" accept="image/*" capture="environment" hidden>
+
+  <!-- Modal -->
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card" id="modal-card"></div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- Only shown when printing -->
+  <div id="print-area"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
