@@ -1,5 +1,6 @@
 import { loadImage, toJpegDataUrl, makeThumb, checkQuality } from "./image.js";
-import { priceItemsInPhoto, demoPriceItems, DEFAULT_MODEL, roundPrice } from "./ai.js";
+import { priceItemsInPhoto, priceViaServer, serverStatus, demoPriceItems, DEFAULT_MODEL, roundPrice } from "./ai.js";
+import { SERVER_URL } from "./config.js";
 import { SceneTracker } from "./tracker.js";
 
 /* =====================================================================
@@ -12,7 +13,7 @@ function defaultState() {
     saleName: "My Yard Sale",
     items: [], // {id, name, price, qty, sold, category, note, thumb, valuable, after}
     txns: [], // {id, time, lines:[{itemId, name, price, qty}], listTotal, paid, method}
-    settings: { apiKey: "", model: DEFAULT_MODEL, demo: true },
+    settings: { apiKey: "", model: DEFAULT_MODEL, demo: !SERVER_URL },
   };
 }
 
@@ -122,6 +123,47 @@ function render() {
   declutterTags(view);
   renderCam();
 }
+
+/* ---------- AI pricing: Demo mode, your own key (developer), or the server ---------- */
+
+/** A random ID for this phone, so the server can count its free scans. No personal info. */
+function deviceId() {
+  let id = localStorage.getItem("yardsale:device");
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem("yardsale:device", id);
+  }
+  return id;
+}
+
+async function aiPrice(jpegDataUrl) {
+  const s = state.settings;
+  if (s.demo) return demoPriceItems();
+  if (s.apiKey) return priceItemsInPhoto(jpegDataUrl, { apiKey: s.apiKey, model: s.model });
+  if (!SERVER_URL) throw new Error("AI pricing isn't set up yet. Turn on Demo mode in Settings.");
+  try {
+    const r = await priceViaServer(jpegDataUrl, { server: SERVER_URL, device: deviceId() });
+    ui.scansLeft = r.scansLeft;
+    return r;
+  } catch (e) {
+    if (e.scansLeft !== undefined) ui.scansLeft = e.scansLeft;
+    if (e.code === "out_of_scans") throw new Error(`${e.message} More scans are coming soon. You can still add items by hand.`);
+    throw e;
+  }
+}
+
+/** Ask the server how many scans this phone has left (shown in Settings and the camera). */
+async function refreshScansLeft() {
+  if (!SERVER_URL || state.settings.apiKey || state.settings.demo) return;
+  try {
+    const r = await serverStatus({ server: SERVER_URL, device: deviceId() });
+    if (ui.scansLeft !== r.scansLeft) { ui.scansLeft = r.scansLeft; render(); }
+  } catch { /* offline: just don't show it */ }
+}
+
+const scansLeftText = () =>
+  ui.scansLeft === undefined || state.settings.apiKey || state.settings.demo ? ""
+    : `${ui.scansLeft} scan${ui.scansLeft === 1 ? "" : "s"} left`;
 
 /* ---------- Items tab ---------- */
 function renderItems() {
@@ -587,10 +629,7 @@ async function runScan() {
   s.done = 0;
   render();
 
-  const priceOne = (photo) =>
-    state.settings.demo
-      ? demoPriceItems()
-      : priceItemsInPhoto(photo.preview, { apiKey: state.settings.apiKey, model: state.settings.model });
+  const priceOne = (photo) => aiPrice(photo.preview);
 
   // Price up to 3 photos at the same time.
   const outcomes = new Array(s.photos.length);
@@ -732,7 +771,7 @@ async function snapSingle(file) {
   try {
     const result = state.settings.demo
       ? await demoPriceItems().then((r) => ({ ...r, items: [r.items[0]] }))
-      : await priceItemsInPhoto(toJpegDataUrl(img), { apiKey: state.settings.apiKey, model: state.settings.model });
+      : await aiPrice(toJpegDataUrl(img));
     const it = result.items[0];
     if (!$("#f-name")) return; // form was closed
     if (!it) { info.textContent = "Couldn't tell what that is. Type the name and price."; return; }
@@ -1018,15 +1057,20 @@ function renderSettings() {
 
     <h2>AI pricing</h2>
     <div class="card stack">
+      ${SERVER_URL && !s.apiKey && !s.demo ? `<p style="margin:0">🔎 Photos are priced by the Yard Sale Helper server.${scansLeftText() ? ` <b>${scansLeftText()}.</b>` : ""}</p>` : ""}
       <label class="row" style="cursor:pointer">
         <input type="checkbox" id="set-demo" ${s.demo ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--green)">
         <span><b>Demo mode</b><br><span class="small muted">Fake results, so you can try the app for free.</span></span>
       </label>
-      <label class="field"><span>Claude API key (stays on this device only)</span>
-        <input type="password" id="set-key" value="${esc(s.apiKey)}" placeholder="sk-ant-…" autocomplete="off"></label>
-      <label class="field"><span>Model</span><input type="text" id="set-model" value="${esc(s.model)}"></label>
-      <p class="small muted">Get a key from the Claude Console (platform.claude.com) → API keys. Each photo scan costs a few cents.
-      This is for testing only: before publishing the app, the key must move to a server.</p>
+      <details ${s.apiKey ? "open" : ""}>
+        <summary class="small muted" style="cursor:pointer">For the developer: use your own API key</summary>
+        <div class="stack" style="margin-top:10px">
+          <label class="field"><span>Claude API key (stays on this device only)</span>
+            <input type="password" id="set-key" value="${esc(s.apiKey)}" placeholder="sk-ant-…" autocomplete="off"></label>
+          <label class="field"><span>Model</span><input type="text" id="set-model" value="${esc(s.model)}"></label>
+          <p class="small muted" style="margin:0">${SERVER_URL ? "Leave the key empty to use the Yard Sale Helper server." : "Get a key from the Claude Console (platform.claude.com) → API keys."} Scans with your own key are billed to your account.</p>
+        </div>
+      </details>
       <button class="btn primary" data-action="save-settings">Save</button>
     </div>
 
@@ -1045,7 +1089,7 @@ function saveSettings() {
   state.settings.apiKey = $("#set-key").value.trim();
   state.settings.model = $("#set-model").value.trim() || DEFAULT_MODEL;
   state.settings.demo = $("#set-demo").checked;
-  if (!state.settings.demo && !state.settings.apiKey) {
+  if (!state.settings.demo && !state.settings.apiKey && !SERVER_URL) {
     toast("No API key, so Demo mode stays on.");
     state.settings.demo = true;
   } else {
@@ -1053,6 +1097,7 @@ function saveSettings() {
   }
   save();
   render();
+  refreshScansLeft();
 }
 
 /* =====================================================================
@@ -1072,6 +1117,7 @@ async function openCamera() {
   $("#cam").hidden = false;
   document.body.style.overflow = "hidden";
   renderCam();
+  refreshScansLeft();
   cancelAnimationFrame(cam.raf);
   cam.raf = requestAnimationFrame(camLoop);
   await startStream();
@@ -1128,6 +1174,7 @@ function closeCamera(keepScan = false) {
 async function captureFrame() {
   const v = $("#cam-video");
   if (cam.capturing) return;
+  if (scansLeftText() && ui.scansLeft <= 0) return toast("You've used your free scans. More scans are coming soon.");
   if (!v.videoWidth) return toast("Camera isn't ready yet.");
   cam.capturing = true;
   try {
@@ -1194,8 +1241,8 @@ function drawCam() {
     }
     top.innerHTML = `${closeBtn}
       <div class="cam-total">${cam.added
-        ? `<div class="v">${money(cam.addedTotal)}</div><div class="l">${cam.added} item${cam.added === 1 ? "" : "s"} added so far</div>`
-        : `<div class="l" style="margin-top:13px">Point at your stuff and tap the big button</div>`}</div>${spacer}`;
+        ? `<div class="v">${money(cam.addedTotal)}</div><div class="l">${cam.added} item${cam.added === 1 ? "" : "s"} added so far${scansLeftText() ? ` · ${scansLeftText()}` : ""}</div>`
+        : `<div class="l" style="margin-top:13px">Point at your stuff and tap the big button${scansLeftText() ? ` · ${scansLeftText()}` : ""}</div>`}</div>${spacer}`;
     bottom.innerHTML = `${demoNote}
       <div class="cam-row">
         <button class="cam-round" data-action="cam-gallery" aria-label="Upload photos instead">🖼️</button>
@@ -1514,3 +1561,4 @@ if ("serviceWorker" in navigator) {
 }
 
 render();
+refreshScansLeft();

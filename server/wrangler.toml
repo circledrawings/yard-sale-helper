@@ -1,0 +1,22 @@
+name = "yard-sale-helper"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+MODEL = "claude-opus-5-5"
+FREE_SCANS = "3"            # free scans per phone
+IP_DAILY_LIMIT = "40"       # most scans from one internet address per day
+DAILY_BUDGET_SCANS = "300"  # most scans for the whole app per day (caps your bill)
+SCANS_ENABLED = "true"      # set to "false" to pause AI pricing instantly
+ALLOWED_ORIGINS = "https://circledrawings.github.io,http://localhost:5173,http://127.0.0.1:5173"
+
+# The scan-count database. `npx wrangler d1 create yard-sale-helper` prints the real id.
+[[d1_databases]]
+binding = "DB"
+database_name = "yard-sale-helper"
+database_id = "REPLACE_WITH_ID_FROM_D1_CREATE"
+
+# Secrets (set with `npx wrangler secret put NAME`, never written in this file):
+#   ANTHROPIC_API_KEY  your Claude API key
+#   IP_SALT            any long random text

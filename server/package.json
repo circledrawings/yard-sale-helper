@@ -1,0 +1,18 @@
+{
+  "name": "yard-sale-helper-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "mock": "node test/mock-anthropic.mjs",
+    "db:local": "wrangler d1 execute yard-sale-helper --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute yard-sale-helper --remote --file=schema.sql",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.1"
+  }
+}

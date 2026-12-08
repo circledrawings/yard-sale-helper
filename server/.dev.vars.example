@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local testing. .dev.vars is never committed.
+ANTHROPIC_API_KEY=test-only-not-a-real-key
+ANTHROPIC_BASE_URL=http://127.0.0.1:8788
+IP_SALT=local-testing
