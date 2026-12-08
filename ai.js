@@ -35,6 +35,9 @@ Pricing rules:
 - box: approximate location in the photo as fractions of width/height (0 to 1),
   x/y = top-left corner.
 - where: a few words like "left, on top shelf" so the person can find it.
+- search: 2-6 words someone would type on eBay to find this same used item. Include the
+  brand and model if you can read them (e.g. "Shark cordless stick vacuum",
+  "Pyrex glass mixing bowls"). No prices, colors only if they matter.
 - photo_quality: judge the whole photo. missed_hint: if items are cut off, stacked, or too
   small to identify, say what to re-photograph; otherwise empty string.
 Never invent items you cannot see.`;
@@ -51,9 +54,10 @@ const SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["name", "category", "quantity", "price", "price_low", "price_high", "confidence", "maybe_valuable", "note", "where", "box"],
+        required: ["name", "search", "category", "quantity", "price", "price_low", "price_high", "confidence", "maybe_valuable", "note", "where", "box"],
         properties: {
           name: { type: "string" },
+          search: { type: "string" },
           category: { type: "string" },
           quantity: { type: "integer" },
           price: { type: "number" },
@@ -151,6 +155,7 @@ function normalize(result) {
     missedHint: result.missed_hint || "",
     items: items.map((it) => ({
       name: shorten(String(it.name || "Item"), 80),
+      search: shorten(String(it.search || it.name || ""), 80),
       category: it.category || "",
       quantity: Math.max(1, Math.round(Number(it.quantity) || 1)),
       price: roundPrice(it.price),
@@ -186,11 +191,11 @@ export async function demoPriceItems() {
     photoQuality: "good",
     missedHint: "Something in the back right corner is hidden behind the box. Try a close-up of it.",
     items: [
-      { name: "Table lamp with fabric shade", category: "Home", quantity: 1, price: 5, low: 3, high: 8, confidence: "high", maybeValuable: false, note: "", where: "left side", box: { x: 0.05, y: 0.1, w: 0.25, h: 0.5 } },
-      { name: "Paperback books", category: "Books", quantity: 12, price: 1, low: 0.5, high: 1, confidence: "high", maybeValuable: false, note: "", where: "middle, stacked", box: { x: 0.35, y: 0.45, w: 0.25, h: 0.3 } },
-      { name: "Toy dump truck", category: "Toys", quantity: 1, price: 2, low: 1, high: 3, confidence: "medium", maybeValuable: false, note: "", where: "front center", box: { x: 0.4, y: 0.75, w: 0.2, h: 0.2 } },
-      { name: "Blue glass vase", category: "Decor", quantity: 1, price: 4, low: 2, high: 6, confidence: "medium", maybeValuable: true, note: "Could be vintage art glass. Look for a signature or label on the bottom before selling cheap.", where: "right side", box: { x: 0.7, y: 0.2, w: 0.15, h: 0.4 } },
-      { name: "Unclear item (maybe a kitchen gadget)", category: "Kitchen", quantity: 1, price: 2, low: 1, high: 3, confidence: "low", maybeValuable: false, note: "Partly hidden.", where: "back right", box: { x: 0.85, y: 0.05, w: 0.12, h: 0.2 } },
+      { name: "Table lamp with fabric shade", search: "table lamp fabric shade", category: "Home", quantity: 1, price: 5, low: 3, high: 8, confidence: "high", maybeValuable: false, note: "", where: "left side", box: { x: 0.05, y: 0.1, w: 0.25, h: 0.5 } },
+      { name: "Paperback books", search: "paperback books lot", category: "Books", quantity: 12, price: 1, low: 0.5, high: 1, confidence: "high", maybeValuable: false, note: "", where: "middle, stacked", box: { x: 0.35, y: 0.45, w: 0.25, h: 0.3 } },
+      { name: "Toy dump truck", search: "Tonka toy dump truck", category: "Toys", quantity: 1, price: 2, low: 1, high: 3, confidence: "medium", maybeValuable: false, note: "", where: "front center", box: { x: 0.4, y: 0.75, w: 0.2, h: 0.2 } },
+      { name: "Blue glass vase", search: "vintage blue art glass vase", category: "Decor", quantity: 1, price: 4, low: 2, high: 6, confidence: "medium", maybeValuable: true, note: "Could be vintage art glass. Look for a signature or label on the bottom before selling cheap.", where: "right side", box: { x: 0.7, y: 0.2, w: 0.15, h: 0.4 } },
+      { name: "Unclear item (maybe a kitchen gadget)", search: "kitchen gadget", category: "Kitchen", quantity: 1, price: 2, low: 1, high: 3, confidence: "low", maybeValuable: false, note: "Partly hidden.", where: "back right", box: { x: 0.85, y: 0.05, w: 0.12, h: 0.2 } },
     ],
   };
 }

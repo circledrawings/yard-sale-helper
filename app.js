@@ -476,6 +476,26 @@ function layoutTags(box, map = null) {
   }
 }
 
+/**
+ * Buttons that open real listings for this kind of item, so people can see the price is fair.
+ * eBay "sold" shows what people actually paid. (No exact-item link: the AI can't know one.)
+ */
+function priceLinks(query) {
+  const q = encodeURIComponent(String(query || "").trim());
+  if (!q) return "";
+  const link = (href, label) => `<a class="btn sm" href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  return `
+    <div class="price-links">
+      <div class="small"><b>🔎 Check the price</b> <span class="muted">· searches for “${esc(decodeURIComponent(q))}”</span></div>
+      <div class="row wrap">
+        ${link(`https://www.ebay.com/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1`, "eBay: what it sold for")}
+        ${link(`https://www.facebook.com/marketplace/search/?query=${q}`, "Marketplace")}
+        ${link(`https://www.google.com/search?tbm=shop&q=${q}`, "Google Shopping")}
+      </div>
+      <div class="small muted">Yard-sale prices are usually a third to a half of online prices: no shipping, and buyers expect a bargain.</div>
+    </div>`;
+}
+
 /** Tap a tag: change the name, price or how many, or leave it out. */
 function openTagEditor(idx) {
   const it = ui.scan.result.items[idx];
@@ -485,6 +505,7 @@ function openTagEditor(idx) {
     <div class="stack">
       ${it.maybeValuable ? `<div class="notice gem">💎 ${esc(it.note || "Might be worth more. Check before selling cheap.")}</div>`
         : it.note ? `<p class="small muted" style="margin:0">${esc(it.note)}</p>` : ""}
+      ${priceLinks(it.search || it.name)}
       <label class="field"><span>What is it?</span><input type="text" id="t-name" value="${esc(it.name)}" data-noautofocus="1"></label>
       <div class="row">
         <label class="field" style="flex:1"><span>Price each</span><div class="money-input"><input type="text" inputmode="decimal" id="t-price" value="${esc(it.price)}"></div></label>
@@ -502,7 +523,9 @@ function openTagEditor(idx) {
 function saveTag(toggleKeep = false) {
   const it = ui.scan?.result?.items[ui.tagEditing];
   if (!it) return closeModal();
-  it.name = $("#t-name").value.trim() || it.name;
+  const newName = $("#t-name").value.trim() || it.name;
+  if (newName !== it.name) it.search = newName; // renamed: search for what the person typed
+  it.name = newName;
   it.price = parseMoney($("#t-price").value);
   it.quantity = Math.max(1, parseInt($("#t-qty").value, 10) || 1);
   if (toggleKeep) it.keep = !it.keep;
@@ -527,6 +550,8 @@ function foundRow(it, idx) {
         </div>
         <div class="row wrap" style="margin-top:6px">${badges} <span class="where">${ui.scan.photos.length > 1 ? `Photo ${it.photoIdx + 1} · ` : ""}${esc(it.where)}</span></div>
         ${it.note ? `<div class="small muted" style="margin-top:4px">${esc(it.note)}</div>` : ""}
+        <a class="check-link small" href="https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(it.search || it.name)}&LH_Sold=1&LH_Complete=1"
+           target="_blank" rel="noopener noreferrer">🔎 What it sold for on eBay</a>
       </div>
     </div>`;
 }
@@ -614,6 +639,7 @@ function acceptScan() {
     state.items.push({
       id: uid(),
       name: it.name.trim(),
+      search: it.search || "",
       price: parseMoney(it.price),
       qty: Math.max(1, parseInt(it.quantity, 10) || 1),
       sold: 0,
@@ -655,6 +681,7 @@ function openItemForm(item = null) {
         <label class="field" style="width:110px"><span>How many</span><input type="number" min="1" id="f-qty" value="${i.qty}"></label>
       </div>
       <label class="field"><span>Note (optional)</span><input type="text" id="f-note" value="${esc(i.note)}" placeholder="e.g. works, missing lid"></label>
+      ${item ? priceLinks(item.search || item.name) : ""}
       ${item && item.sold ? `<p class="small muted">${item.sold} sold so far.</p>` : ""}
       <button class="btn primary big block" data-action="form-save">${item ? "Save" : "Add item"}</button>
       <div class="row">
@@ -677,6 +704,7 @@ function saveItemForm() {
   };
   if (ui.editing) {
     const item = findItem(ui.editing);
+    if (item.name !== name) fields.search = ""; // renamed: search for the new name
     Object.assign(item, fields, { lowConfidence: false });
     if (item.qty < item.sold) item.qty = item.sold;
   } else {
